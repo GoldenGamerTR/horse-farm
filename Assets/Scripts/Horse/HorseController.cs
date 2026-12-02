@@ -32,6 +32,7 @@ namespace HorseFarm.Horse
         private Animator _animator;
         private Transform _rootMotionBone;
         private Transform _seatAnchor;
+        private Transform _saddleBackBone;
         private Transform _headAnchor;
         private Collider _myCollider;
         private bool _ignoredPlayerCollision;
@@ -78,7 +79,8 @@ namespace HorseFarm.Horse
             foreach (Transform t in all)
             {
                 if (t.name == "Root_Motion") _rootMotionBone = t;
-                else if (t.name == "Chest_Pull" || t.name == "Spine_Middle") _seatAnchor = t;
+                else if (t.name == "Chest_Pull") _seatAnchor = t;
+                else if (t.name == "Saddle_MCH_Back_end") _saddleBackBone = t;
                 else if (t.name == "Head") _headAnchor = t;
             }
         }
@@ -113,8 +115,20 @@ namespace HorseFarm.Horse
 
         public Vector3 GetRideSeatWorldPosition()
         {
-            // Seated position squarely on the horse's back
-            return transform.position + Vector3.up * 1.48f - transform.forward * 0.05f;
+            // Sit cleanly ON TOP of the horse's back (saddle top surface is at ~1.79m above horse root)
+            if (_seatAnchor != null && _saddleBackBone != null)
+            {
+                Vector3 saddleMid = Vector3.Lerp(_seatAnchor.position, _saddleBackBone.position, 0.45f);
+                float seatY = Mathf.Max(saddleMid.y + 0.28f, transform.position.y + 1.80f);
+                return new Vector3(saddleMid.x, seatY, saddleMid.z);
+            }
+            if (_seatAnchor != null)
+            {
+                Vector3 p = _seatAnchor.position - transform.forward * 0.16f;
+                p.y = Mathf.Max(p.y + 0.28f, transform.position.y + 1.80f);
+                return p;
+            }
+            return transform.position + Vector3.up * 1.80f + transform.forward * 0.08f;
         }
 
         public Vector3 GetHeadLeadWorldPosition()

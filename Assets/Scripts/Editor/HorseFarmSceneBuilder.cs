@@ -358,26 +358,46 @@ namespace HorseFarm.EditorTools
             AnimationClip clip = new AnimationClip();
             float dur = isScream ? 0.75f : 2.0f;
 
+            // CRITICAL for Unity Humanoid clips: always set RootT and RootQ!
+            // Without RootT.y, Mecanim defaults RootT.y to 0.0 which sinks the character's pelvis into the ground!
+            float rootHeightY = isRiding ? 0.08f : 0.96f;
+            SetMuscleCurve(clip, "RootT.x", 0f, 0f, dur);
+            SetMuscleCurve(clip, "RootT.y", rootHeightY, isRiding ? rootHeightY + 0.015f : rootHeightY + 0.008f, dur);
+            SetMuscleCurve(clip, "RootT.z", 0f, 0f, dur);
+            SetMuscleCurve(clip, "RootQ.x", 0f, 0f, dur);
+            SetMuscleCurve(clip, "RootQ.y", 0f, 0f, dur);
+            SetMuscleCurve(clip, "RootQ.z", 0f, 0f, dur);
+            SetMuscleCurve(clip, "RootQ.w", 1f, 1f, dur);
+
             if (isRiding)
             {
-                // Natural horseback riding pose: thighs forward & spread, knees bent, arms forward holding reins
-                SetMuscleCurve(clip, "Left Upper Leg Front-Back", 0.52f, 0.52f, dur);
-                SetMuscleCurve(clip, "Right Upper Leg Front-Back", 0.52f, 0.52f, dur);
-                SetMuscleCurve(clip, "Left Upper Leg In-Out", -0.45f, -0.45f, dur);
-                SetMuscleCurve(clip, "Right Upper Leg In-Out", -0.45f, -0.45f, dur);
-                SetMuscleCurve(clip, "Left Lower Leg Stretch", -0.58f, -0.58f, dur);
-                SetMuscleCurve(clip, "Right Lower Leg Stretch", -0.58f, -0.58f, dur);
-                SetMuscleCurve(clip, "Left Arm Down-Up", -0.52f, -0.52f, dur);
-                SetMuscleCurve(clip, "Right Arm Down-Up", -0.52f, -0.52f, dur);
-                SetMuscleCurve(clip, "Left Arm Front-Back", 0.35f, 0.35f, dur);
-                SetMuscleCurve(clip, "Right Arm Front-Back", 0.35f, 0.35f, dur);
-                SetMuscleCurve(clip, "Left Forearm Stretch", -0.35f, -0.35f, dur);
-                SetMuscleCurve(clip, "Right Forearm Stretch", -0.35f, -0.35f, dur);
-                SetMuscleCurve(clip, "Spine Front-Back", 0.08f, 0.04f, dur);
+                // Natural horseback riding pose: thighs forward & spread OUTWARD (+In-Out) straddling horse flanks cleanly
+                SetMuscleCurve(clip, "Left Upper Leg Front-Back", 0.54f, 0.54f, dur);
+                SetMuscleCurve(clip, "Right Upper Leg Front-Back", 0.54f, 0.54f, dur);
+                SetMuscleCurve(clip, "Left Upper Leg In-Out", 0.56f, 0.56f, dur);
+                SetMuscleCurve(clip, "Right Upper Leg In-Out", 0.56f, 0.56f, dur);
+                SetMuscleCurve(clip, "Left Lower Leg Stretch", -0.42f, -0.42f, dur);
+                SetMuscleCurve(clip, "Right Lower Leg Stretch", -0.42f, -0.42f, dur);
+                SetMuscleCurve(clip, "Left Foot Up-Down", 0.15f, 0.15f, dur);
+                SetMuscleCurve(clip, "Right Foot Up-Down", 0.15f, 0.15f, dur);
+                SetMuscleCurve(clip, "Left Arm Down-Up", -0.48f, -0.48f, dur);
+                SetMuscleCurve(clip, "Right Arm Down-Up", -0.48f, -0.48f, dur);
+                SetMuscleCurve(clip, "Left Arm Front-Back", 0.42f, 0.42f, dur);
+                SetMuscleCurve(clip, "Right Arm Front-Back", 0.42f, 0.42f, dur);
+                SetMuscleCurve(clip, "Left Forearm Stretch", -0.40f, -0.40f, dur);
+                SetMuscleCurve(clip, "Right Forearm Stretch", -0.40f, -0.40f, dur);
+                SetMuscleCurve(clip, "Spine Front-Back", 0.10f, 0.06f, dur);
+                SetMuscleCurve(clip, "Chest Front-Back", 0.06f, 0.03f, dur);
             }
             else if (isScream)
             {
-                // Expressive scream pose: chest slightly back, arms raised up/out, head tilted up
+                // Expressive scream pose standing upright on ground (RootT.y = 0.96)
+                SetMuscleCurve(clip, "Left Upper Leg Front-Back", 0.04f, 0.04f, dur);
+                SetMuscleCurve(clip, "Right Upper Leg Front-Back", 0.04f, 0.04f, dur);
+                SetMuscleCurve(clip, "Left Upper Leg In-Out", 0.08f, 0.08f, dur);
+                SetMuscleCurve(clip, "Right Upper Leg In-Out", 0.08f, 0.08f, dur);
+                SetMuscleCurve(clip, "Left Lower Leg Stretch", 0.96f, 0.96f, dur);
+                SetMuscleCurve(clip, "Right Lower Leg Stretch", 0.96f, 0.96f, dur);
                 SetMuscleCurve(clip, "Spine Front-Back", -0.18f, -0.12f, dur);
                 SetMuscleCurve(clip, "Chest Front-Back", -0.18f, -0.10f, dur);
                 SetMuscleCurve(clip, "Head Nod Down-Up", 0.32f, 0.25f, dur);
@@ -388,7 +408,15 @@ namespace HorseFarm.EditorTools
             }
             else
             {
-                // Relaxed natural standing idle pose (arms down at sides, gentle breathing)
+                // Relaxed natural standing idle pose with straight legs & feet firmly on ground (RootT.y = 0.96)
+                SetMuscleCurve(clip, "Left Upper Leg Front-Back", 0.02f, 0.02f, dur);
+                SetMuscleCurve(clip, "Right Upper Leg Front-Back", 0.02f, 0.02f, dur);
+                SetMuscleCurve(clip, "Left Upper Leg In-Out", 0.06f, 0.06f, dur);
+                SetMuscleCurve(clip, "Right Upper Leg In-Out", 0.06f, 0.06f, dur);
+                SetMuscleCurve(clip, "Left Lower Leg Stretch", 0.98f, 0.98f, dur);
+                SetMuscleCurve(clip, "Right Lower Leg Stretch", 0.98f, 0.98f, dur);
+                SetMuscleCurve(clip, "Left Foot Up-Down", 0.0f, 0.0f, dur);
+                SetMuscleCurve(clip, "Right Foot Up-Down", 0.0f, 0.0f, dur);
                 SetMuscleCurve(clip, "Left Arm Down-Up", -0.78f, -0.75f, dur);
                 SetMuscleCurve(clip, "Right Arm Down-Up", -0.78f, -0.75f, dur);
                 SetMuscleCurve(clip, "Left Forearm Stretch", -0.12f, -0.15f, dur);
@@ -397,13 +425,14 @@ namespace HorseFarm.EditorTools
                 SetMuscleCurve(clip, "Right Shoulder Down-Up", -0.18f, -0.14f, dur);
                 SetMuscleCurve(clip, "Spine Front-Back", 0.02f, -0.02f, dur);
                 SetMuscleCurve(clip, "Chest Front-Back", 0.04f, -0.02f, dur);
-                SetMuscleCurve(clip, "Left Upper Leg In-Out", -0.04f, -0.04f, dur);
-                SetMuscleCurve(clip, "Right Upper Leg In-Out", -0.04f, -0.04f, dur);
             }
 
             AnimationClipSettings settings = AnimationUtility.GetAnimationClipSettings(clip);
             settings.loopTime = loop;
             settings.loopBlend = loop;
+            settings.keepOriginalPositionY = true;
+            settings.keepOriginalPositionXZ = true;
+            settings.keepOriginalOrientation = true;
             AnimationUtility.SetAnimationClipSettings(clip, settings);
 
             AssetDatabase.DeleteAsset(assetPath);

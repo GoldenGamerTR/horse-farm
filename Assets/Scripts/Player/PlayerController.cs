@@ -352,6 +352,11 @@ namespace HorseFarm.Player
         private void LateUpdate()
         {
             if (_screamAnimTimer > 0f) _screamAnimTimer -= Time.deltaTime;
+            if (IsMounted && MountedHorse != null)
+            {
+                transform.position = MountedHorse.GetRideSeatWorldPosition();
+                transform.rotation = MountedHorse.transform.rotation;
+            }
             UpdateThirdPersonCamera();
         }
 
