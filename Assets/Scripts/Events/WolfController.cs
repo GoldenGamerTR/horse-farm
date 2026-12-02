@@ -14,6 +14,7 @@ namespace HorseFarm.Events
         private float _speed = 3.0f;
         private bool _isFleeing;
         private float _flinchTimer;
+        private float _fleeLifetime;
 
         private static readonly int HashFlinch = Animator.StringToHash("Flinch");
         private static readonly int HashSpeed = Animator.StringToHash("Speed");
@@ -72,6 +73,19 @@ namespace HorseFarm.Events
             _targetPos = awayPosition;
             _speed = 8.5f;
             _flinchTimer = 0f;
+            _fleeLifetime = 0f;
+        }
+
+        private void Update()
+        {
+            // Keep running away autonomously after DangerEventManager releases ActiveWolf
+            if (_isFleeing)
+            {
+                _fleeLifetime += Time.deltaTime;
+                TickWolf(Time.deltaTime);
+                if (_fleeLifetime > 12f)
+                    Destroy(gameObject);
+            }
         }
 
         public void TriggerFlinch()

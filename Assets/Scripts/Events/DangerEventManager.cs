@@ -277,13 +277,33 @@ namespace HorseFarm.Events
             toThreat.y = 0f;
 
             float dist = toThreat.magnitude;
+            float effectiveRange = Mathf.Max(pCfg.screamRange, 18.0f);
+            float effectiveAngle = Mathf.Max(pCfg.screamAngleDeg, 85.0f);
+
             Vector3 pForward = PlayerController.Instance.transform.forward;
             pForward.y = 0f;
-            float angle = Vector3.Angle(pForward.normalized, toThreat.normalized);
+            float charAngle = pForward.sqrMagnitude > 0.001f ? Vector3.Angle(pForward.normalized, toThreat.normalized) : 0f;
 
-            if (dist <= pCfg.screamRange && angle <= pCfg.screamAngleDeg)
+            float camAngle = 180f;
+            if (Camera.main != null)
             {
-                CurrentScreams++;
+                Vector3 cForward = Camera.main.transform.forward;
+                cForward.y = 0f;
+                if (cForward.sqrMagnitude > 0.001f)
+                    camAngle = Vector3.Angle(cForward.normalized, toThreat.normalized);
+            }
+
+            bool angleOk = (dist <= 7.5f) || (charAngle <= effectiveAngle) || (camAngle <= effectiveAngle);
+
+            if (dist <= effectiveRange && angleOk)
+            {
+                bool isThief = ActiveThief != null;
+                // Thief flees in 1-2 screams (close-range scream < 7m scares him off in 1 scream; medium range takes 2 screams!)
+                int screamPower = (isThief && dist <= 7.0f) ? 2 : 1;
+                CurrentScreams += screamPower;
+
+                int reqScreams = isThief ? Mathf.Min(ActiveConfig.requiredScreams, 2) : ActiveConfig.requiredScreams;
+
                 if (ActiveWolf != null)
                 {
                     ActiveWolf.TriggerFlinch();
@@ -295,16 +315,16 @@ namespace HorseFarm.Events
                     AudioManager.Instance?.PlayAlarm();
                 }
 
-                if (CurrentScreams >= ActiveConfig.requiredScreams)
+                if (CurrentScreams >= reqScreams)
                 {
                     HandleThreatRepelled();
                 }
                 else
                 {
-                    string msg = DataManager.Instance.Tr("notify_scream_hit", CurrentScreams, ActiveConfig.requiredScreams);
+                    string msg = DataManager.Instance.Tr("notify_scream_hit", CurrentScreams, reqScreams);
                     GameEvents.RaiseNotification(msg);
                     string eventName = DataManager.Instance.Tr(ActiveConfig.nameKey);
-                    GameEvents.RaiseDangerEventUpdate(true, ActiveConfig.type, eventName, DistanceToTarget, CurrentScreams, ActiveConfig.requiredScreams);
+                    GameEvents.RaiseDangerEventUpdate(true, ActiveConfig.type, eventName, DistanceToTarget, CurrentScreams, reqScreams);
                 }
             }
             else

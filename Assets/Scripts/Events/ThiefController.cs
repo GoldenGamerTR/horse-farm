@@ -1,4 +1,5 @@
 using UnityEngine;
+using HorseFarm.Core;
 using HorseFarm.Horse;
 
 namespace HorseFarm.Events
@@ -21,6 +22,7 @@ namespace HorseFarm.Events
         private LineRenderer _rope;
         private float _speed = 3.4f;
         private float _flinchTimer;
+        private float _fleeLifetime;
 
         private static readonly int HashSpeed = Animator.StringToHash("Speed");
 
@@ -33,6 +35,21 @@ namespace HorseFarm.Events
                 _animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
             }
             SetupRope();
+        }
+
+        private void Update()
+        {
+            // Continue sprinting away even after DangerEventManager releases ActiveThief reference
+            if (State == ThiefState.Fleeing)
+            {
+                _fleeLifetime += Time.deltaTime;
+                MoveToward(EscapePosition, _speed, Time.deltaTime);
+                if (Vector3.Distance(new Vector3(transform.position.x, 0f, transform.position.z),
+                                     new Vector3(EscapePosition.x, 0f, EscapePosition.z)) < 3.5f || _fleeLifetime > 12f)
+                {
+                    Destroy(gameObject);
+                }
+            }
         }
 
         private void SetupRope()
@@ -57,6 +74,7 @@ namespace HorseFarm.Events
             _speed = Mathf.Max(2.8f, moveSpeed);
             State = ThiefState.ApproachingHorse;
             HasEscapedWithHorse = false;
+            _fleeLifetime = 0f;
 
             if (targetHorse != null)
             {
@@ -70,33 +88,38 @@ namespace HorseFarm.Events
         public void TriggerFlinch()
         {
             _flinchTimer = 0.65f;
-            // Temporarily drops the horse when startled by a scream
             if (TargetHorse != null && TargetHorse.IsBeingStolen)
             {
                 TargetHorse.SetStolenBy(null);
             }
             if (_rope != null) _rope.enabled = false;
+            GameEvents.RaiseWorldFeedback(transform.position + Vector3.up * 2.2f, "Ürktü!", new Color(1f, 0.72f, 0.2f));
         }
 
         public void SetFleeing(Vector3 awayPosition)
         {
             State = ThiefState.Fleeing;
             EscapePosition = awayPosition;
-            _speed = 7.5f;
+            _speed = 8.2f;
             _flinchTimer = 0f;
+            _fleeLifetime = 0f;
             if (TargetHorse != null)
             {
                 TargetHorse.SetStolenBy(null);
             }
             if (_rope != null) _rope.enabled = false;
+            GameEvents.RaiseWorldFeedback(transform.position + Vector3.up * 2.2f, "Hırsız Kaçıyor!", new Color(0.35f, 1f, 0.45f));
         }
 
         public void TickThief(float deltaTime)
         {
+            if (State == ThiefState.Fleeing)
+                return; // Handled autonomously in Update()
+
             if (_flinchTimer > 0f)
             {
                 _flinchTimer -= deltaTime;
-                transform.position -= transform.forward * (1.4f * deltaTime);
+                transform.position -= transform.forward * (1.8f * deltaTime);
                 if (_animator != null && _animator.runtimeAnimatorController != null)
                 {
                     _animator.SetFloat(HashSpeed, 0f);
@@ -134,8 +157,7 @@ namespace HorseFarm.Events
                 if (!TargetHorse.IsBeingStolen)
                     TargetHorse.SetStolenBy(transform);
 
-                // Slightly slower while pulling a resisting horse so player has time to intercept
-                MoveToward(EscapePosition, _speed * 0.78f, deltaTime);
+                MoveToward(EscapePosition, _speed * 0.76f, deltaTime);
 
                 if (_rope != null && _rope.enabled)
                 {
@@ -151,15 +173,6 @@ namespace HorseFarm.Events
                     if (_rope != null) _rope.enabled = false;
                 }
             }
-            else if (State == ThiefState.Fleeing)
-            {
-                MoveToward(EscapePosition, _speed, deltaTime);
-                if (Vector3.Distance(new Vector3(transform.position.x, 0f, transform.position.z),
-                                     new Vector3(EscapePosition.x, 0f, EscapePosition.z)) < 3.0f)
-                {
-                    Destroy(gameObject);
-                }
-            }
         }
 
         private void MoveToward(Vector3 target, float spd, float deltaTime)
@@ -171,14 +184,14 @@ namespace HorseFarm.Events
 
             if (dir.sqrMagnitude > 0.02f)
             {
-                transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(dir.normalized), deltaTime * 8f);
+                transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(dir.normalized), deltaTime * 9f);
                 transform.position = Vector3.MoveTowards(pos, target, spd * deltaTime);
             }
 
             if (_animator != null && _animator.runtimeAnimatorController != null)
             {
                 _animator.SetFloat(HashSpeed, spd);
-                _animator.speed = Mathf.Clamp(spd / 3.8f, 0.85f, 1.55f);
+                _animator.speed = Mathf.Clamp(spd / 3.8f, 0.9f, 1.75f);
             }
         }
 

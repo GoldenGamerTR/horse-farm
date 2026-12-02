@@ -674,6 +674,25 @@ namespace HorseFarm.EditorTools
             if (!AssetDatabase.IsValidFolder("Assets/Animations"))
                 AssetDatabase.CreateFolder("Assets", "Animations");
 
+            // Configure Meshy_AI_Urban_Rogue_biped FBX as Humanoid so it plays Humanoid animations cleanly
+            string rogueFbxPath = "Assets/Meshy_AI_Urban_Rogue_biped/Meshy_AI_Urban_Rogue_biped_Character_output.fbx";
+            ModelImporter rogueImp = AssetImporter.GetAtPath(rogueFbxPath) as ModelImporter;
+            if (rogueImp != null && rogueImp.animationType != ModelImporterAnimationType.Human)
+            {
+                rogueImp.animationType = ModelImporterAnimationType.Human;
+                rogueImp.avatarSetup = ModelImporterAvatarSetup.CreateFromThisModel;
+                rogueImp.SaveAndReimport();
+            }
+
+            // Ensure Normal Map texture import type is set properly
+            string normalPath = "Assets/Meshy_AI_Urban_Rogue_biped/Meshy_AI_Urban_Rogue_biped_texture_0_normal.png";
+            TextureImporter normImp = AssetImporter.GetAtPath(normalPath) as TextureImporter;
+            if (normImp != null && normImp.textureType != TextureImporterType.NormalMap)
+            {
+                normImp.textureType = TextureImporterType.NormalMap;
+                normImp.SaveAndReimport();
+            }
+
             string thiefAcPath = "Assets/Animations/ThiefAnimator.controller";
             AnimatorController thiefAc = AnimatorController.CreateAnimatorControllerAtPath(thiefAcPath);
             thiefAc.AddParameter("Speed", AnimatorControllerParameterType.Float);
@@ -682,7 +701,7 @@ namespace HorseFarm.EditorTools
             AnimatorStateMachine sm = thiefAc.layers[0].stateMachine;
             AnimatorState stRun = sm.AddState("Run");
             stRun.motion = slowRunClip != null ? slowRunClip : idleClip;
-            stRun.speed = 1.15f;
+            stRun.speed = 1.25f;
             sm.defaultState = stRun;
 
             AnimatorState stIdle = sm.AddState("Idle");
@@ -691,52 +710,66 @@ namespace HorseFarm.EditorTools
             AddFloatTransition(stIdle, stRun, "Speed", AnimatorConditionMode.Greater, 0.25f, 0.12f);
             EditorUtility.SetDirty(thiefAc);
 
-            GameObject sourceChar = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/PolygonFarm/Prefabs/Characters/SM_Chr_Farmer_Male_01.prefab");
+            GameObject sourceChar = AssetDatabase.LoadAssetAtPath<GameObject>(rogueFbxPath);
+            if (sourceChar == null)
+                sourceChar = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/PolygonFarm/Prefabs/Characters/SM_Chr_Farmer_Male_01.prefab");
             if (sourceChar == null) return null;
 
             GameObject temp = (GameObject)PrefabUtility.InstantiatePrefab(sourceChar);
+            temp.name = "ConfiguredThief";
+
+            // Auto-normalize height to ~1.82m human scale if Meshy exported differently
+            Bounds combined = new Bounds(Vector3.zero, Vector3.zero);
+            bool hasBounds = false;
+            foreach (var r in temp.GetComponentsInChildren<Renderer>())
+            {
+                if (!hasBounds) { combined = r.bounds; hasBounds = true; }
+                else combined.Encapsulate(r.bounds);
+            }
+            if (hasBounds && combined.size.y > 0.05f && (combined.size.y < 1.3f || combined.size.y > 2.3f))
+            {
+                float scaleFactor = 1.82f / combined.size.y;
+                temp.transform.localScale = Vector3.one * scaleFactor;
+            }
+
             Animator anim = temp.GetComponentInChildren<Animator>();
-            if (anim != null)
-            {
-                anim.runtimeAnimatorController = thiefAc;
-                anim.applyRootMotion = false;
-                anim.cullingMode = AnimatorCullingMode.AlwaysAnimate;
-            }
+            if (anim == null) anim = temp.AddComponent<Animator>();
+            anim.runtimeAnimatorController = thiefAc;
+            anim.applyRootMotion = false;
+            anim.cullingMode = AnimatorCullingMode.AlwaysAnimate;
 
-            // Dark bandit outfit material so the Thief stands out unmistakably
+            // Create URP PBR material for Meshy Urban Rogue using its diffuse, normal & metallic textures
             Shader urpLit = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
-            Material banditMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/Animations/ThiefBanditMat.mat");
-            if (banditMat == null)
+            Material rogueMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/Animations/UrbanRogueMat.mat");
+            if (rogueMat == null)
             {
-                banditMat = new Material(urpLit);
-                Color darkCol = new Color(0.14f, 0.12f, 0.15f);
-                banditMat.color = darkCol;
-                if (banditMat.HasProperty("_BaseColor")) banditMat.SetColor("_BaseColor", darkCol);
-                AssetDatabase.CreateAsset(banditMat, "Assets/Animations/ThiefBanditMat.mat");
+                rogueMat = new Material(urpLit);
+                AssetDatabase.CreateAsset(rogueMat, "Assets/Animations/UrbanRogueMat.mat");
             }
 
-            foreach (var smr in temp.GetComponentsInChildren<SkinnedMeshRenderer>())
-            {
-                smr.sharedMaterial = banditMat;
-            }
+            Texture2D albedo = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Meshy_AI_Urban_Rogue_biped/Meshy_AI_Urban_Rogue_biped_texture_0.png");
+            Texture2D normal = AssetDatabase.LoadAssetAtPath<Texture2D>(normalPath);
+            Texture2D metallic = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Meshy_AI_Urban_Rogue_biped/Meshy_AI_Urban_Rogue_biped_texture_0_metallic.png");
 
-            // Red bandit bandana/beacon hat marker on top so player spots him even at night
-            GameObject hat = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-            hat.name = "BanditHatMarker";
-            Object.DestroyImmediate(hat.GetComponent<Collider>());
-            hat.transform.SetParent(temp.transform, false);
-            hat.transform.localPosition = new Vector3(0f, 1.82f, 0f);
-            hat.transform.localScale = new Vector3(0.45f, 0.08f, 0.45f);
-            Material redMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/Animations/ThiefRedMat.mat");
-            if (redMat == null)
+            rogueMat.shader = urpLit;
+            if (albedo != null)
             {
-                redMat = new Material(urpLit);
-                Color rc = new Color(0.85f, 0.14f, 0.14f);
-                redMat.color = rc;
-                if (redMat.HasProperty("_BaseColor")) redMat.SetColor("_BaseColor", rc);
-                AssetDatabase.CreateAsset(redMat, "Assets/Animations/ThiefRedMat.mat");
+                rogueMat.SetTexture("_BaseMap", albedo);
+                rogueMat.mainTexture = albedo;
             }
-            hat.GetComponent<Renderer>().sharedMaterial = redMat;
+            rogueMat.SetColor("_BaseColor", Color.white);
+            rogueMat.color = Color.white;
+            if (normal != null)
+                rogueMat.SetTexture("_BumpMap", normal);
+            if (metallic != null)
+                rogueMat.SetTexture("_MetallicGlossMap", metallic);
+            rogueMat.SetFloat("_Smoothness", 0.35f);
+            EditorUtility.SetDirty(rogueMat);
+
+            foreach (var rend in temp.GetComponentsInChildren<Renderer>())
+            {
+                rend.sharedMaterial = rogueMat;
+            }
 
             if (temp.GetComponent<ThiefController>() == null)
                 temp.AddComponent<ThiefController>();

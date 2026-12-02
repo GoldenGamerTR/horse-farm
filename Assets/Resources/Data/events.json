@@ -52,7 +52,7 @@
       "spawnMaxDistance": 52.0,
       "moveSpeed": 3.4,
       "barnReachDistance": 3.2,
-      "requiredScreams": 3,
+      "requiredScreams": 2,
       "xpReward": 30,
       "goldRewardMin": 25,
       "goldRewardMax": 50,
