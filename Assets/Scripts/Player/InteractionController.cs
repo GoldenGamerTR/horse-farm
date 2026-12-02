@@ -11,6 +11,9 @@ namespace HorseFarm.Player
 
         public HorseController NearestHorse { get; private set; }
         public InteractableStation NearestStation { get; private set; }
+        public FruitTreeInteractable NearestFruitTree { get; private set; }
+        public ManurePile NearestManure { get; private set; }
+
         public string ActivePromptText { get; private set; }
         public Vector3 HighlightWorldPosition { get; private set; }
         public bool HasInteractable { get; private set; }
@@ -46,6 +49,49 @@ namespace HorseFarm.Player
         private void Update()
         {
             if (GameManager.Instance == null) return;
+            var player = PlayerController.Instance;
+            if (player == null) return;
+
+            bool menuOpen = GameManager.Instance.IsAnyModalOpen;
+
+            // [R] Mount / Dismount shortcut
+            if (!menuOpen && GameInput.IsMountPressed())
+            {
+                if (player.IsMounted)
+                {
+                    player.DismountHorse();
+                    return;
+                }
+                else if (NearestHorse != null && Vector3.Distance(transform.position, NearestHorse.transform.position) <= 4.8f)
+                {
+                    player.MountHorse(NearestHorse);
+                    return;
+                }
+            }
+
+            // [G] Lead / Stop Leading shortcut
+            if (!menuOpen && !player.IsMounted && GameInput.IsLeadPressed())
+            {
+                if (player.LedHorse != null)
+                {
+                    player.ToggleLeadHorse(null);
+                    return;
+                }
+                else if (NearestHorse != null && Vector3.Distance(transform.position, NearestHorse.transform.position) <= 4.8f)
+                {
+                    player.ToggleLeadHorse(NearestHorse);
+                    return;
+                }
+            }
+
+            if (player.IsMounted)
+            {
+                HasInteractable = false;
+                if (_highlightRing != null) _highlightRing.gameObject.SetActive(false);
+                NearestHorse = player.MountedHorse;
+                return;
+            }
+
             float range = DataManager.Instance?.Balance?.player != null
                 ? DataManager.Instance.Balance.player.interactRange
                 : 4.5f;
@@ -63,12 +109,17 @@ namespace HorseFarm.Player
                 }
             }
 
-            if (!GameManager.Instance.IsAnyModalOpen && HasInteractable && GameInput.IsInteractPressed())
+            if (!menuOpen && HasInteractable && GameInput.IsInteractPressed())
             {
-                PlayerController.Instance?.TriggerInteractAnimation();
-                if (NearestHorse != null && NearestStation == null)
+                player.TriggerInteractAnimation();
+
+                if (NearestManure != null)
                 {
-                    GameEvents.RaiseInspectHorse(NearestHorse.Data);
+                    NearestManure.Clean();
+                }
+                else if (NearestFruitTree != null)
+                {
+                    NearestFruitTree.Harvest();
                 }
                 else if (NearestStation != null)
                 {
@@ -85,48 +136,107 @@ namespace HorseFarm.Player
         {
             NearestHorse = null;
             NearestStation = null;
+            NearestFruitTree = null;
+            NearestManure = null;
             ActivePromptText = string.Empty;
             HasInteractable = false;
 
             Vector3 pPos = transform.position;
-            float bestHorseDist = 14f; // Also used for bottom-left HUD horse status panel
-            float bestInteractScore = interactRange;
+            float bestHorseHudDist = 14f;
+            float bestInteractDist = interactRange;
+            int chosenKind = 0; // 1=horse, 2=station, 3=tree, 4=manure
 
+            // 1. Horses
             var horses = GameManager.Instance.SpawnedHorses;
             for (int i = 0; i < horses.Count; i++)
             {
                 var h = horses[i];
                 if (h == null || h.Data == null) continue;
                 float d = Vector3.Distance(pPos, h.transform.position);
-                if (d < bestHorseDist)
+                if (d < bestHorseHudDist)
                 {
-                    bestHorseDist = d;
+                    bestHorseHudDist = d;
                     NearestHorse = h;
                 }
             }
 
-            if (NearestHorse != null && bestHorseDist <= interactRange)
+            if (NearestHorse != null && bestHorseHudDist <= interactRange)
             {
-                bestInteractScore = bestHorseDist;
-                HasInteractable = true;
-                HighlightWorldPosition = NearestHorse.transform.position;
-                ActivePromptText = DataManager.Instance.Tr("prompt_horse_interact", NearestHorse.Data.name);
+                bestInteractDist = bestHorseHudDist;
+                chosenKind = 1;
             }
 
+            // 2. Stations (Merchant, Market, Barn, Region Gate)
             var stations = GameManager.Instance.Stations;
             for (int i = 0; i < stations.Count; i++)
             {
                 var st = stations[i];
                 if (st == null) continue;
                 float d = Vector3.Distance(pPos, st.transform.position);
-                if (d <= interactRange && d < bestInteractScore)
+                if (d <= interactRange && d < bestInteractDist)
                 {
-                    bestInteractScore = d;
+                    bestInteractDist = d;
                     NearestStation = st;
-                    HasInteractable = true;
-                    HighlightWorldPosition = st.transform.position;
-                    ActivePromptText = st.GetPromptText();
+                    chosenKind = 2;
                 }
+            }
+
+            // 3. Interactive Apple Trees
+            var trees = GameManager.Instance.FruitTrees;
+            for (int i = 0; i < trees.Count; i++)
+            {
+                var tr = trees[i];
+                if (tr == null) continue;
+                float d = Vector3.Distance(pPos, tr.transform.position);
+                if (d <= interactRange + 0.6f && d < bestInteractDist)
+                {
+                    bestInteractDist = d;
+                    NearestFruitTree = tr;
+                    chosenKind = 3;
+                }
+            }
+
+            // 4. Manure Piles (slightly prioritized when standing right next to one)
+            var manures = GameManager.Instance.ActiveManurePiles;
+            for (int i = 0; i < manures.Count; i++)
+            {
+                var m = manures[i];
+                if (m == null) continue;
+                float d = Vector3.Distance(pPos, m.transform.position);
+                if (d <= 3.6f && d < bestInteractDist + 0.35f)
+                {
+                    bestInteractDist = d;
+                    NearestManure = m;
+                    chosenKind = 4;
+                }
+            }
+
+            switch (chosenKind)
+            {
+                case 1:
+                    NearestStation = null; NearestFruitTree = null; NearestManure = null;
+                    HasInteractable = true;
+                    HighlightWorldPosition = NearestHorse.transform.position;
+                    ActivePromptText = DataManager.Instance.Tr("prompt_horse_interact", NearestHorse.Data.name);
+                    break;
+                case 2:
+                    NearestFruitTree = null; NearestManure = null;
+                    HasInteractable = true;
+                    HighlightWorldPosition = NearestStation.transform.position;
+                    ActivePromptText = NearestStation.GetPromptText();
+                    break;
+                case 3:
+                    NearestStation = null; NearestManure = null;
+                    HasInteractable = true;
+                    HighlightWorldPosition = NearestFruitTree.transform.position;
+                    ActivePromptText = NearestFruitTree.GetPromptText();
+                    break;
+                case 4:
+                    NearestStation = null; NearestFruitTree = null;
+                    HasInteractable = true;
+                    HighlightWorldPosition = NearestManure.transform.position;
+                    ActivePromptText = NearestManure.GetPromptText();
+                    break;
             }
         }
     }

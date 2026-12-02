@@ -3,6 +3,7 @@ using UnityEngine;
 using HorseFarm.Core;
 using HorseFarm.Player;
 using HorseFarm.Horse;
+using HorseFarm.World;
 using HorseFarm.Economy;
 using HorseFarm.Events;
 using HorseFarm.Audio;
@@ -23,8 +24,17 @@ namespace HorseFarm.UI
 
     public class GameHUDAndMenus : MonoBehaviour
     {
+        private class FloatingPopup
+        {
+            public Vector3 worldPos;
+            public string text;
+            public Color color;
+            public float life;
+            public float maxLife;
+        }
+
         private ActiveModalMenu _currentMenu = ActiveModalMenu.None;
-        private int _merchantTab = 0; // 0 = Malzemeler, 1 = At Kataloğu
+        private int _merchantTab = 0; // 0 = Malzemeler/Yemler/İlaç, 1 = At Kataloğu
         private HorseData _inspectedHorse;
         private Vector2 _scrollPos;
 
@@ -32,27 +42,36 @@ namespace HorseFarm.UI
         private float _toastTimer = 0f;
 
         private bool _dangerActive;
+        private string _dangerType = "wolf";
         private string _dangerName = string.Empty;
         private float _dangerDist;
         private int _dangerScreams;
         private int _dangerReqScreams = 3;
 
+        private readonly List<FloatingPopup> _popups = new List<FloatingPopup>();
+
         private Texture2D _texDarkBg;
+        private Texture2D _texHudBorder;
+        private Texture2D _texHudCardBg;
         private Texture2D _texPanelBg;
         private Texture2D _texCardBg;
         private Texture2D _texGreen;
         private Texture2D _texBlue;
         private Texture2D _texGold;
         private Texture2D _texRed;
+        private Texture2D _texPurple;
+        private Texture2D _texAmber;
         private Texture2D _texBarBg;
 
         private GUIStyle _styleHeader;
+        private GUIStyle _styleGoldBig;
         private GUIStyle _styleTitle;
         private GUIStyle _styleBody;
         private GUIStyle _styleSmall;
         private GUIStyle _styleButton;
         private GUIStyle _styleToast;
         private GUIStyle _styleTag;
+        private GUIStyle _stylePopup;
         private bool _stylesInitialized;
 
         private void OnEnable()
@@ -61,6 +80,7 @@ namespace HorseFarm.UI
             GameEvents.OnDangerEventUpdate += OnDangerUpdate;
             GameEvents.OnOpenStationMenu += OnOpenStation;
             GameEvents.OnInspectHorse += OnInspectHorse;
+            GameEvents.OnWorldFeedback += OnWorldFeedback;
         }
 
         private void OnDisable()
@@ -69,12 +89,21 @@ namespace HorseFarm.UI
             GameEvents.OnDangerEventUpdate -= OnDangerUpdate;
             GameEvents.OnOpenStationMenu -= OnOpenStation;
             GameEvents.OnInspectHorse -= OnInspectHorse;
+            GameEvents.OnWorldFeedback -= OnWorldFeedback;
         }
 
         private void Update()
         {
             if (_toastTimer > 0f)
                 _toastTimer -= Time.deltaTime;
+
+            for (int i = _popups.Count - 1; i >= 0; i--)
+            {
+                _popups[i].life -= Time.deltaTime;
+                _popups[i].worldPos += Vector3.up * (0.75f * Time.deltaTime);
+                if (_popups[i].life <= 0f)
+                    _popups.RemoveAt(i);
+            }
 
             if (GameInput.IsEscapePressed() && _currentMenu != ActiveModalMenu.None)
             {
@@ -109,12 +138,25 @@ namespace HorseFarm.UI
         private void ShowToast(string msg)
         {
             _toastMessage = msg;
-            _toastTimer = 4.0f;
+            _toastTimer = 4.2f;
         }
 
-        private void OnDangerUpdate(bool active, string eventName, float dist, int screams, int reqScreams)
+        private void OnWorldFeedback(Vector3 worldPos, string text, Color color)
+        {
+            _popups.Add(new FloatingPopup
+            {
+                worldPos = worldPos,
+                text = text,
+                color = color,
+                life = 2.2f,
+                maxLife = 2.2f
+            });
+        }
+
+        private void OnDangerUpdate(bool active, string eventType, string eventName, float dist, int screams, int reqScreams)
         {
             _dangerActive = active;
+            _dangerType = eventType;
             _dangerName = eventName;
             _dangerDist = dist;
             _dangerScreams = screams;
@@ -146,15 +188,20 @@ namespace HorseFarm.UI
         {
             if (_stylesInitialized) return;
             _stylesInitialized = true;
+            HudIconFactory.EnsureCreated();
 
-            _texDarkBg = MakeTex(new Color(0.08f, 0.11f, 0.14f, 0.90f));
-            _texPanelBg = MakeTex(new Color(0.12f, 0.16f, 0.20f, 0.96f));
-            _texCardBg = MakeTex(new Color(0.18f, 0.23f, 0.28f, 0.95f));
-            _texGreen = MakeTex(new Color(0.24f, 0.76f, 0.38f, 1f));
-            _texBlue = MakeTex(new Color(0.22f, 0.62f, 0.92f, 1f));
-            _texGold = MakeTex(new Color(0.92f, 0.72f, 0.18f, 1f));
-            _texRed = MakeTex(new Color(0.88f, 0.24f, 0.24f, 1f));
-            _texBarBg = MakeTex(new Color(0.05f, 0.07f, 0.09f, 0.9f));
+            _texDarkBg = MakeTex(new Color(0.07f, 0.10f, 0.15f, 0.94f));
+            _texHudBorder = MakeTex(new Color(0.94f, 0.76f, 0.28f, 0.95f));
+            _texHudCardBg = MakeTex(new Color(0.11f, 0.16f, 0.23f, 0.96f));
+            _texPanelBg = MakeTex(new Color(0.10f, 0.14f, 0.20f, 0.97f));
+            _texCardBg = MakeTex(new Color(0.16f, 0.22f, 0.29f, 0.96f));
+            _texGreen = MakeTex(new Color(0.22f, 0.80f, 0.40f, 1f));
+            _texBlue = MakeTex(new Color(0.20f, 0.66f, 0.98f, 1f));
+            _texGold = MakeTex(new Color(0.96f, 0.76f, 0.20f, 1f));
+            _texRed = MakeTex(new Color(0.90f, 0.22f, 0.22f, 1f));
+            _texPurple = MakeTex(new Color(0.68f, 0.26f, 0.88f, 1f));
+            _texAmber = MakeTex(new Color(0.92f, 0.45f, 0.12f, 1f));
+            _texBarBg = MakeTex(new Color(0.04f, 0.06f, 0.09f, 0.95f));
 
             _styleHeader = new GUIStyle(GUI.skin.label)
             {
@@ -162,7 +209,15 @@ namespace HorseFarm.UI
                 fontStyle = FontStyle.Bold,
                 alignment = TextAnchor.MiddleLeft
             };
-            _styleHeader.normal.textColor = new Color(0.98f, 0.92f, 0.72f);
+            _styleHeader.normal.textColor = new Color(1.0f, 0.92f, 0.65f);
+
+            _styleGoldBig = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 20,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleLeft
+            };
+            _styleGoldBig.normal.textColor = new Color(1.0f, 0.88f, 0.30f);
 
             _styleTitle = new GUIStyle(GUI.skin.label)
             {
@@ -178,7 +233,7 @@ namespace HorseFarm.UI
                 wordWrap = true,
                 alignment = TextAnchor.MiddleLeft
             };
-            _styleBody.normal.textColor = new Color(0.90f, 0.93f, 0.96f);
+            _styleBody.normal.textColor = new Color(0.93f, 0.96f, 1.0f);
 
             _styleSmall = new GUIStyle(GUI.skin.label)
             {
@@ -186,7 +241,7 @@ namespace HorseFarm.UI
                 wordWrap = true,
                 alignment = TextAnchor.MiddleLeft
             };
-            _styleSmall.normal.textColor = new Color(0.75f, 0.82f, 0.88f);
+            _styleSmall.normal.textColor = new Color(0.80f, 0.86f, 0.94f);
 
             _styleButton = new GUIStyle(GUI.skin.button)
             {
@@ -203,17 +258,24 @@ namespace HorseFarm.UI
                 alignment = TextAnchor.MiddleCenter,
                 wordWrap = true
             };
-            _styleToast.normal.textColor = new Color(1f, 0.95f, 0.75f);
+            _styleToast.normal.textColor = new Color(1f, 0.96f, 0.78f);
             _styleToast.normal.background = _texDarkBg;
 
             _styleTag = new GUIStyle(GUI.skin.box)
             {
-                fontSize = 11,
+                fontSize = 12,
                 fontStyle = FontStyle.Bold,
                 alignment = TextAnchor.MiddleCenter
             };
             _styleTag.normal.textColor = Color.white;
             _styleTag.normal.background = _texDarkBg;
+
+            _stylePopup = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 16,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleCenter
+            };
         }
 
         private Texture2D MakeTex(Color col)
@@ -223,6 +285,14 @@ namespace HorseFarm.UI
             tex.SetPixels(pix);
             tex.Apply();
             return tex;
+        }
+
+        private void DrawFramedBox(Rect rect, Texture2D bgTex, Texture2D borderTex, float borderThickness = 2f)
+        {
+            GUI.DrawTexture(rect, borderTex);
+            Rect inner = new Rect(rect.x + borderThickness, rect.y + borderThickness,
+                rect.width - borderThickness * 2f, rect.height - borderThickness * 2f);
+            GUI.DrawTexture(inner, bgTex);
         }
 
         private void OnGUI()
@@ -243,8 +313,9 @@ namespace HorseFarm.UI
 
             if (_toastTimer > 0f && !string.IsNullOrEmpty(_toastMessage))
             {
-                Rect toastRect = new Rect(Screen.width * 0.5f - 250f, _dangerActive ? 74f : 18f, 500f, 42f);
-                GUI.Box(toastRect, _toastMessage, _styleToast);
+                Rect toastRect = new Rect(Screen.width * 0.5f - 280f, _dangerActive ? 80f : 18f, 560f, 44f);
+                DrawFramedBox(toastRect, _texDarkBg, _texHudBorder, 2f);
+                GUI.Label(toastRect, _toastMessage, _styleToast);
             }
 
             if (_currentMenu != ActiveModalMenu.None)
@@ -253,7 +324,7 @@ namespace HorseFarm.UI
             }
         }
 
-        // --- World-Space Overhead Markers (GDD 5.4 & 5.12) ---
+        // --- World-Space Overhead Markers & Floating Popups ---
         private void DrawWorldSpaceMarkers()
         {
             Camera cam = Camera.main;
@@ -268,7 +339,7 @@ namespace HorseFarm.UI
 
                 Vector3 worldPos = h.transform.position + Vector3.up * 2.35f;
                 Vector3 screenPos = cam.WorldToScreenPoint(worldPos);
-                if (screenPos.z <= 0f || screenPos.z > 45f) continue;
+                if (screenPos.z <= 0f || screenPos.z > 48f) continue;
 
                 float guiX = screenPos.x;
                 float guiY = Screen.height - screenPos.y;
@@ -276,10 +347,23 @@ namespace HorseFarm.UI
                 bool hungry = h.Data.hunger >= crit;
                 bool thirsty = h.Data.thirst >= crit;
                 bool panic = h.Data.isPanicking;
+                bool sick = h.Data.isSick;
 
-                string label = $"{h.Data.name} (♥{Mathf.RoundToInt(h.Data.trust)})";
-                Rect nameRect = new Rect(guiX - 65f, guiY - 22f, 130f, 22f);
-                GUI.Box(nameRect, label, _styleTag);
+                Rect nameRect = new Rect(guiX - 74f, guiY - 24f, 148f, 24f);
+                DrawFramedBox(nameRect, _texDarkBg, h.IsRidden || h.IsLed ? _texGreen : _texHudBorder, 1.5f);
+                GUI.DrawTexture(new Rect(nameRect.x + 5f, nameRect.y + 4f, 16f, 16f), HudIconFactory.Heart);
+                GUI.Label(new Rect(nameRect.x + 22f, nameRect.y, nameRect.width - 24f, nameRect.height),
+                    $"{h.Data.name} ({Mathf.RoundToInt(h.Data.trust)})", _styleBody);
+
+                float badgeY = guiY - 50f;
+                if (sick)
+                {
+                    Rect sickRect = new Rect(guiX - 66f, badgeY, 132f, 24f);
+                    GUI.DrawTexture(sickRect, _texPurple);
+                    GUI.DrawTexture(new Rect(sickRect.x + 4f, sickRect.y + 4f, 16f, 16f), HudIconFactory.Medicine);
+                    GUI.Label(new Rect(sickRect.x + 22f, sickRect.y, sickRect.width - 24f, 24f), "HASTA! İlaç Ver", _styleTag);
+                    badgeY -= 26f;
+                }
 
                 if (panic || hungry || thirsty)
                 {
@@ -287,97 +371,164 @@ namespace HorseFarm.UI
                         ? DataManager.Instance.Tr("horse_state_panic")
                         : (hungry && thirsty ? "AÇ & SUSUZ!" : (hungry ? DataManager.Instance.Tr("horse_need_hungry") : DataManager.Instance.Tr("horse_need_thirsty")));
 
-                    Rect warnRect = new Rect(guiX - 58f, guiY - 46f, 116f, 22f);
+                    Rect warnRect = new Rect(guiX - 64f, badgeY, 128f, 24f);
                     GUI.DrawTexture(warnRect, _texRed);
-                    GUI.Label(warnRect, "⚠ " + warn, _styleTag);
+                    GUI.DrawTexture(new Rect(warnRect.x + 4f, warnRect.y + 4f, 16f, 16f), HudIconFactory.Warning);
+                    GUI.Label(new Rect(warnRect.x + 22f, warnRect.y, warnRect.width - 24f, 24f), warn, _styleTag);
                 }
             }
 
-            // Wolf Overhead Marker during Danger Event
-            if (_dangerActive && DangerEventManager.Instance != null && DangerEventManager.Instance.ActiveWolf != null)
+            // Wolf or Thief Overhead Marker
+            if (_dangerActive && DangerEventManager.Instance != null)
             {
-                Vector3 wPos = DangerEventManager.Instance.ActiveWolf.transform.position + Vector3.up * 1.6f;
-                Vector3 sp = cam.WorldToScreenPoint(wPos);
-                if (sp.z > 0f)
+                Vector3 threatPos = DangerEventManager.Instance.ActiveThreatWorldPosition;
+                if (threatPos != Vector3.zero)
                 {
-                    Rect wRect = new Rect(sp.x - 80f, Screen.height - sp.y - 26f, 160f, 26f);
-                    GUI.DrawTexture(wRect, _texRed);
-                    GUI.Label(wRect, $"⚠ {_dangerName} ({Mathf.RoundToInt(_dangerDist)}m) [F]", _styleTag);
+                    Vector3 sp = cam.WorldToScreenPoint(threatPos + Vector3.up * 2.1f);
+                    if (sp.z > 0f)
+                    {
+                        Rect wRect = new Rect(sp.x - 95f, Screen.height - sp.y - 28f, 190f, 28f);
+                        GUI.DrawTexture(wRect, _dangerType == "thief" ? _texAmber : _texRed);
+                        GUI.DrawTexture(new Rect(wRect.x + 6f, wRect.y + 5f, 18f, 18f), HudIconFactory.Warning);
+                        GUI.Label(new Rect(wRect.x + 26f, wRect.y, wRect.width - 28f, 28f),
+                            $"{_dangerName} ({Mathf.RoundToInt(_dangerDist)}m) [F]", _styleTitle);
+                    }
                 }
             }
 
-            // Floating Interaction Prompt above highlighted object (GDD 5.12)
+            // Floating Interaction Prompt
             if (_currentMenu == ActiveModalMenu.None && InteractionController.Instance != null && InteractionController.Instance.HasInteractable)
             {
-                Vector3 iPos = InteractionController.Instance.HighlightWorldPosition + Vector3.up * 1.85f;
+                Vector3 iPos = InteractionController.Instance.HighlightWorldPosition + Vector3.up * 1.95f;
                 Vector3 sp = cam.WorldToScreenPoint(iPos);
                 if (sp.z > 0f)
                 {
-                    Rect pRect = new Rect(sp.x - 155f, Screen.height - sp.y - 32f, 310f, 30f);
-                    GUI.Box(pRect, InteractionController.Instance.ActivePromptText, _styleToast);
+                    Rect pRect = new Rect(sp.x - 175f, Screen.height - sp.y - 34f, 350f, 34f);
+                    DrawFramedBox(pRect, _texDarkBg, _texGreen, 2f);
+                    GUI.Label(pRect, InteractionController.Instance.ActivePromptText, _styleToast);
                 }
+            }
+
+            // Floating World Feedback Popups (Neigh, Apple, Heart, Heal, Clean)
+            for (int i = 0; i < _popups.Count; i++)
+            {
+                var p = _popups[i];
+                Vector3 sp = cam.WorldToScreenPoint(p.worldPos);
+                if (sp.z <= 0f) continue;
+
+                float alpha = Mathf.Clamp01(p.life / (p.maxLife * 0.45f));
+                Color c = p.color;
+                c.a = alpha;
+                _stylePopup.normal.textColor = c;
+
+                Rect pr = new Rect(sp.x - 130f, Screen.height - sp.y - 16f, 260f, 30f);
+                GUI.Label(pr, p.text, _stylePopup);
             }
         }
 
-        // --- Top-Right HUD: Gold, Level, Title, XP Bar, Capacity, Region (GDD 5.12) ---
+        // --- High-Visibility Top-Right Player HUD with Crisp Icons ---
         private void DrawTopRightPlayerHUD()
         {
             var st = GameManager.Instance.State;
             var dm = DataManager.Instance;
 
-            float w = 310f;
-            float h = 158f;
+            float w = 390f;
+            float h = 212f;
             Rect r = new Rect(Screen.width - w - 16f, 16f, w, h);
-            GUI.DrawTexture(r, _texDarkBg);
+            DrawFramedBox(r, _texHudCardBg, _texHudBorder, 2.5f);
 
-            GUILayout.BeginArea(new Rect(r.x + 12f, r.y + 10f, r.width - 24f, r.height - 20f));
+            float pad = 14f;
+            float x = r.x + pad;
+            float y = r.y + 12f;
+            float innerW = w - pad * 2f;
+
+            // Row 1: Gold (left) & Level + Title (right)
+            GUI.DrawTexture(new Rect(x, y, 26f, 26f), HudIconFactory.Coin);
+            GUI.Label(new Rect(x + 32f, y - 1f, 145f, 28f), dm.Tr("hud_gold", st.gold), _styleGoldBig);
 
             string title = dm.GetPlayerTitle(st.level);
-            GUILayout.BeginHorizontal();
-            GUILayout.Label(dm.Tr("hud_gold", st.gold), _styleHeader);
-            GUILayout.FlexibleSpace();
-            GUILayout.Label(dm.Tr("hud_level", st.level, title), _styleTitle);
-            GUILayout.EndHorizontal();
+            GUI.DrawTexture(new Rect(x + 178f, y + 1f, 24f, 24f), HudIconFactory.Star);
+            GUI.Label(new Rect(x + 206f, y, 160f, 26f), dm.Tr("hud_level", st.level, title), _styleTitle);
 
+            y += 34f;
+
+            // Row 2: XP Progress Bar
             int reqXp = EconomySystem.GetRequiredXpForLevel(st.level);
-            Rect xpRect = GUILayoutUtility.GetRect(r.width - 24f, 18f);
-            DrawProgressBar(xpRect, st.xp / (float)reqXp, _texBlue, dm.Tr("hud_xp", st.xp, reqXp));
+            DrawProgressBar(new Rect(x, y, innerW, 22f), st.xp / (float)reqXp, _texBlue, dm.Tr("hud_xp", st.xp, reqXp));
 
-            GUILayout.Space(4f);
+            y += 30f;
+
+            // Row 3: Clock + Day/Night Icon (left) & Horse Capacity (right)
+            bool isNight = DayNightCycleManager.Instance != null && DayNightCycleManager.Instance.IsNight;
+            string clockStr = DayNightCycleManager.Instance != null
+                ? $"{DayNightCycleManager.Instance.GetFormattedTime()} {dm.Tr(DayNightCycleManager.Instance.GetPeriodKey())}"
+                : "09:00 Gündüz";
+
+            GUI.DrawTexture(new Rect(x, y, 22f, 22f), isNight ? HudIconFactory.Moon : HudIconFactory.Sun);
+            GUI.Label(new Rect(x + 28f, y, 165f, 22f), clockStr, _styleTitle);
+
+            GUI.DrawTexture(new Rect(x + 200f, y, 22f, 22f), HudIconFactory.Horse);
+            GUI.Label(new Rect(x + 228f, y, 130f, 22f), dm.Tr("hud_capacity", st.horses.Count, st.horseCapacity), _styleTitle);
+
+            y += 28f;
+
+            // Row 4: Current Region + Apple/Medicine Quick Count
             var reg = dm.GetRegion(st.currentRegionId);
             string regName = reg != null ? dm.Tr(reg.nameKey) : st.currentRegionId;
+            GUI.DrawTexture(new Rect(x, y, 20f, 20f), HudIconFactory.Region);
+            GUI.Label(new Rect(x + 26f, y, 175f, 22f), regName, _styleBody);
 
-            GUILayout.BeginHorizontal();
-            GUILayout.Label(dm.Tr("hud_capacity", st.horses.Count, st.horseCapacity), _styleBody);
-            GUILayout.FlexibleSpace();
-            GUILayout.Label(dm.Tr("hud_region", regName), _styleBody);
-            GUILayout.EndHorizontal();
+            int appleCount = InventorySystem.GetItemCount(st, "item_apple");
+            int medCount = InventorySystem.GetItemCount(st, "item_medicine");
+            GUI.DrawTexture(new Rect(x + 202f, y, 20f, 20f), HudIconFactory.Apple);
+            GUI.Label(new Rect(x + 226f, y, 52f, 22f), $"x{appleCount}", _styleTitle);
+            GUI.DrawTexture(new Rect(x + 282f, y, 20f, 20f), HudIconFactory.Medicine);
+            GUI.Label(new Rect(x + 306f, y, 56f, 22f), $"x{medCount}", _styleTitle);
 
-            GUILayout.Space(6f);
-            GUILayout.BeginHorizontal();
-            if (GUILayout.Button("Envanter [I]", _styleButton, GUILayout.Height(26f))) ToggleMenu(ActiveModalMenu.Inventory);
-            if (GUILayout.Button("Görevler [J]", _styleButton, GUILayout.Height(26f))) ToggleMenu(ActiveModalMenu.Quests);
-            if (GUILayout.Button("Ahır [B]", _styleButton, GUILayout.Height(26f))) ToggleMenu(ActiveModalMenu.Barn);
-            if (GUILayout.Button("Bölge [M]", _styleButton, GUILayout.Height(26f))) ToggleMenu(ActiveModalMenu.Regions);
-            GUILayout.EndHorizontal();
+            y += 32f;
 
-            GUILayout.EndArea();
+            // Row 5: 4 Icon Buttons (Inventory, Quests, Barn, Regions)
+            float btnW = (innerW - 18f) / 4f;
+            float btnH = 44f;
+
+            if (DrawIconButton(new Rect(x, y, btnW, btnH), HudIconFactory.Bag, "Çanta [I]"))
+                ToggleMenu(ActiveModalMenu.Inventory);
+            if (DrawIconButton(new Rect(x + (btnW + 6f) * 1f, y, btnW, btnH), HudIconFactory.Quest, "Görev [J]"))
+                ToggleMenu(ActiveModalMenu.Quests);
+            if (DrawIconButton(new Rect(x + (btnW + 6f) * 2f, y, btnW, btnH), HudIconFactory.Barn, "Ahır [B]"))
+                ToggleMenu(ActiveModalMenu.Barn);
+            if (DrawIconButton(new Rect(x + (btnW + 6f) * 3f, y, btnW, btnH), HudIconFactory.Region, "Bölge [M]"))
+                ToggleMenu(ActiveModalMenu.Regions);
         }
 
-        // --- Top-Left HUD: Active Quests List (GDD 5.2 & 5.12) ---
+        private bool DrawIconButton(Rect rect, Texture2D icon, string label)
+        {
+            bool clicked = GUI.Button(rect, "", _styleButton);
+            if (icon != null)
+                GUI.DrawTexture(new Rect(rect.x + rect.width * 0.5f - 10f, rect.y + 4f, 20f, 20f), icon);
+            GUI.Label(new Rect(rect.x + 2f, rect.y + 24f, rect.width - 4f, 18f), label, _styleSmall);
+            return clicked;
+        }
+
+        // --- Top-Left HUD: Active Quests Card with Icon ---
         private void DrawTopLeftActiveQuestsHUD()
         {
             var st = GameManager.Instance.State;
             var dm = DataManager.Instance;
             int maxQ = dm.Balance.xp.maxActiveQuests;
 
-            float w = 310f;
-            float h = 44f + Mathf.Max(1, st.activeQuests.Count) * 52f;
+            float w = 325f;
+            float h = 50f + Mathf.Max(1, st.activeQuests.Count) * 54f;
             Rect r = new Rect(16f, 16f, w, h);
-            GUI.DrawTexture(r, _texDarkBg);
+            DrawFramedBox(r, _texHudCardBg, _texHudBorder, 2f);
 
             GUILayout.BeginArea(new Rect(r.x + 12f, r.y + 10f, r.width - 24f, r.height - 16f));
-            GUILayout.Label(dm.Tr("hud_quests_header", st.activeQuests.Count, maxQ), _styleTitle);
+            GUILayout.BeginHorizontal();
+            GUILayout.Box(HudIconFactory.Quest, GUIStyle.none, GUILayout.Width(22f), GUILayout.Height(22f));
+            GUILayout.Space(6f);
+            GUILayout.Label(dm.Tr("hud_quests_header", st.activeQuests.Count, maxQ), _styleHeader);
+            GUILayout.EndHorizontal();
+            GUILayout.Space(4f);
 
             for (int i = 0; i < st.activeQuests.Count; i++)
             {
@@ -385,17 +536,19 @@ namespace HorseFarm.UI
                 if (q == null) continue;
                 int prog = st.GetQuestProgress(q.id);
                 GUILayout.Label($"• {dm.Tr(q.titleKey)} (+{q.goldReward} Altın)", _styleBody);
-                Rect barR = GUILayoutUtility.GetRect(r.width - 24f, 15f);
+                Rect barR = GUILayoutUtility.GetRect(r.width - 24f, 17f);
                 DrawProgressBar(barR, Mathf.Clamp01(prog / (float)q.targetValue), _texGold, $"{dm.Tr(q.descKey)} ({prog}/{q.targetValue})");
-                GUILayout.Space(3f);
+                GUILayout.Space(4f);
             }
             GUILayout.EndArea();
         }
 
-        // --- Bottom-Left HUD: Nearby Horse Panel (GDD 5.3 & 5.12) ---
+        // --- Bottom-Left HUD: Nearby / Ridden Horse Panel with Icons & Quick Controls ---
         private void DrawBottomLeftNearbyHorseHUD()
         {
             HorseController nearest = InteractionController.Instance != null ? InteractionController.Instance.NearestHorse : null;
+            if (PlayerController.Instance != null && PlayerController.Instance.IsMounted)
+                nearest = PlayerController.Instance.MountedHorse;
             if (nearest == null && GameManager.Instance.SpawnedHorses.Count > 0)
                 nearest = GameManager.Instance.SpawnedHorses[0];
 
@@ -408,54 +561,83 @@ namespace HorseFarm.UI
             string rarityName = dm.Tr(dm.GetRaritySetting(h.rarity).nameKey);
             string stateName = dm.Tr(nearest.GetStateDisplayKey());
 
-            float w = 335f;
-            float height = 185f;
-            Rect r = new Rect(16f, Screen.height - height - 40f, w, height);
-            GUI.DrawTexture(r, _texDarkBg);
+            float w = 395f;
+            float height = 228f;
+            Rect r = new Rect(16f, Screen.height - height - 38f, w, height);
+            DrawFramedBox(r, _texHudCardBg, h.isSick ? _texPurple : _texHudBorder, 2f);
 
             GUILayout.BeginArea(new Rect(r.x + 12f, r.y + 10f, r.width - 24f, r.height - 16f));
-            GUILayout.Label($"{h.name} — {breedName} ({rarityName})", _styleTitle);
+
+            GUILayout.BeginHorizontal();
+            GUILayout.Box(HudIconFactory.Horse, GUIStyle.none, GUILayout.Width(24f), GUILayout.Height(24f));
+            GUILayout.Space(6f);
+            string sickTag = h.isSick ? " [HASTA!]" : "";
+            GUILayout.Label($"{h.name} — {breedName} ({rarityName}){sickTag}", _styleTitle);
+            GUILayout.EndHorizontal();
+
             GUILayout.Label($"Durum: {stateName} | Hız: {h.genes.speed} | Dayanıklılık: {h.genes.stamina}", _styleSmall);
+            GUILayout.Space(4f);
 
             float crit = dm.Balance.needs.criticalThreshold;
 
-            // Hunger Bar (Critical >= 70 turns red)
-            Rect hRect = GUILayoutUtility.GetRect(r.width - 24f, 18f);
-            DrawProgressBar(hRect, h.hunger / 100f, h.hunger >= crit ? _texRed : _texGold,
+            DrawIconBarRow(HudIconFactory.Feed, h.hunger / 100f, h.hunger >= crit ? _texRed : _texGold,
                 $"{dm.Tr("horse_hunger")}: {Mathf.RoundToInt(h.hunger)}/100");
             GUILayout.Space(4f);
 
-            // Thirst Bar (Critical >= 70 turns red)
-            Rect tRect = GUILayoutUtility.GetRect(r.width - 24f, 18f);
-            DrawProgressBar(tRect, h.thirst / 100f, h.thirst >= crit ? _texRed : _texBlue,
+            DrawIconBarRow(HudIconFactory.Water, h.thirst / 100f, h.thirst >= crit ? _texRed : _texBlue,
                 $"{dm.Tr("horse_thirst")}: {Mathf.RoundToInt(h.thirst)}/100");
             GUILayout.Space(4f);
 
-            // Trust ("Sevgi") Bar
-            Rect trRect = GUILayoutUtility.GetRect(r.width - 24f, 18f);
-            DrawProgressBar(trRect, h.trust / 100f, _texGreen,
+            DrawIconBarRow(HudIconFactory.Heart, h.trust / 100f, _texGreen,
                 $"{dm.Tr("horse_trust")}: {Mathf.RoundToInt(h.trust)}/100");
 
             GUILayout.Space(8f);
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button("Besle", _styleButton, GUILayout.Height(26f)))
+            if (GUILayout.Button("Besle", _styleButton, GUILayout.Height(28f)))
                 GameManager.Instance.FeedHorse(h);
-            if (GUILayout.Button("Su Ver", _styleButton, GUILayout.Height(26f)))
+            if (GUILayout.Button("Su Ver", _styleButton, GUILayout.Height(28f)))
                 GameManager.Instance.WaterHorse(h);
-            if (GUILayout.Button("Tımarla", _styleButton, GUILayout.Height(26f)))
+            if (GUILayout.Button("Tımarla", _styleButton, GUILayout.Height(28f)))
                 GameManager.Instance.GroomHorse(h);
+            if (h.isSick && GUILayout.Button("İyileştir", _styleButton, GUILayout.Height(28f)))
+                GameManager.Instance.HealHorse(h);
+            GUILayout.EndHorizontal();
+
+            GUILayout.Space(4f);
+            GUILayout.BeginHorizontal();
+            bool isLeadingThis = PlayerController.Instance != null && PlayerController.Instance.LedHorse == nearest;
+            if (GUILayout.Button(isLeadingThis ? dm.Tr("btn_stop_lead") : dm.Tr("btn_lead"), _styleButton, GUILayout.Height(26f)))
+                PlayerController.Instance?.ToggleLeadHorse(nearest);
+
+            bool isMountedThis = PlayerController.Instance != null && PlayerController.Instance.MountedHorse == nearest;
+            if (GUILayout.Button(isMountedThis ? dm.Tr("btn_dismount") : dm.Tr("btn_mount"), _styleButton, GUILayout.Height(26f)))
+            {
+                if (isMountedThis) PlayerController.Instance?.DismountHorse();
+                else PlayerController.Instance?.MountHorse(nearest);
+            }
             GUILayout.EndHorizontal();
 
             GUILayout.EndArea();
         }
 
+        private void DrawIconBarRow(Texture2D icon, float value, Texture2D fillTex, string label)
+        {
+            GUILayout.BeginHorizontal();
+            GUILayout.Box(icon, GUIStyle.none, GUILayout.Width(20f), GUILayout.Height(20f));
+            GUILayout.Space(6f);
+            Rect barRect = GUILayoutUtility.GetRect(330f, 20f);
+            DrawProgressBar(barRect, value, fillTex, label);
+            GUILayout.EndHorizontal();
+        }
+
         private void DrawDangerBanner()
         {
-            Rect r = new Rect(Screen.width * 0.5f - 310f, 16f, 620f, 50f);
-            GUI.DrawTexture(r, _texRed);
-            string txt = DataManager.Instance.Tr("danger_alert_banner",
-                _dangerName, Mathf.RoundToInt(_dangerDist), _dangerScreams, _dangerReqScreams);
-            GUI.Label(r, "⚠ " + txt, _styleToast);
+            Rect r = new Rect(Screen.width * 0.5f - 330f, 16f, 660f, 54f);
+            GUI.DrawTexture(r, _dangerType == "thief" ? _texAmber : _texRed);
+            GUI.DrawTexture(new Rect(r.x + 12f, r.y + 11f, 32f, 32f), HudIconFactory.Warning);
+            string key = _dangerType == "thief" ? "danger_thief_banner" : "danger_alert_banner";
+            string txt = DataManager.Instance.Tr(key, _dangerName, Mathf.RoundToInt(_dangerDist), _dangerScreams, _dangerReqScreams);
+            GUI.Label(new Rect(r.x + 48f, r.y + 4f, r.width - 56f, 46f), txt, _styleToast);
         }
 
         private void DrawBottomControlsBar()
@@ -472,10 +654,10 @@ namespace HorseFarm.UI
         // --- Modal Menus ---
         private void DrawActiveModalWindow()
         {
-            float w = 680f;
-            float h = 480f;
+            float w = 740f;
+            float h = 530f;
             Rect winRect = new Rect((Screen.width - w) * 0.5f, (Screen.height - h) * 0.5f, w, h);
-            GUI.DrawTexture(winRect, _texPanelBg);
+            DrawFramedBox(winRect, _texPanelBg, _texHudBorder, 2.5f);
 
             GUILayout.BeginArea(new Rect(winRect.x + 18f, winRect.y + 16f, winRect.width - 36f, winRect.height - 32f));
 
@@ -491,7 +673,7 @@ namespace HorseFarm.UI
             }
 
             GUILayout.FlexibleSpace();
-            if (GUILayout.Button(DataManager.Instance.Tr("btn_close"), _styleButton, GUILayout.Height(32f)))
+            if (GUILayout.Button(DataManager.Instance.Tr("btn_close"), _styleButton, GUILayout.Height(34f)))
             {
                 AudioManager.Instance?.PlayClick();
                 SetMenu(ActiveModalMenu.None);
@@ -509,7 +691,7 @@ namespace HorseFarm.UI
             GUILayout.Label(dm.Tr("menu_inventory_title", used, st.inventory.slots), _styleHeader);
             GUILayout.Space(8f);
 
-            _scrollPos = GUILayout.BeginScrollView(_scrollPos, GUILayout.Height(350f));
+            _scrollPos = GUILayout.BeginScrollView(_scrollPos, GUILayout.Height(400f));
             for (int i = 0; i < st.inventory.items.Count; i++)
             {
                 var stack = st.inventory.items[i];
@@ -518,12 +700,28 @@ namespace HorseFarm.UI
                 string iDesc = cfg != null ? dm.Tr(cfg.descKey) : "";
 
                 GUILayout.BeginVertical(_styleTag);
+                GUILayout.BeginHorizontal();
+                GUILayout.Box(GetIconForItem(cfg), GUIStyle.none, GUILayout.Width(26f), GUILayout.Height(26f));
+                GUILayout.Space(8f);
+                GUILayout.BeginVertical();
                 GUILayout.Label($"{iName}  x{stack.count} / {dm.Balance.inventory.maxStackSize}", _styleTitle);
                 GUILayout.Label(iDesc, _styleSmall);
+                GUILayout.EndVertical();
+                GUILayout.EndHorizontal();
                 GUILayout.EndVertical();
                 GUILayout.Space(4f);
             }
             GUILayout.EndScrollView();
+        }
+
+        private Texture2D GetIconForItem(ItemConfig cfg)
+        {
+            if (cfg == null) return HudIconFactory.Bag;
+            if (cfg.id == "item_apple" || cfg.id == "item_fruits") return HudIconFactory.Apple;
+            if (cfg.category == "water") return HudIconFactory.Water;
+            if (cfg.category == "groom") return HudIconFactory.Heart;
+            if (cfg.category == "medicine") return HudIconFactory.Medicine;
+            return HudIconFactory.Feed;
         }
 
         private void DrawMerchantModal()
@@ -535,14 +733,14 @@ namespace HorseFarm.UI
             GUILayout.Space(6f);
 
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button(dm.Tr("menu_merchant_items_tab"), _styleButton, GUILayout.Height(30f)))
+            if (GUILayout.Button(dm.Tr("menu_merchant_items_tab"), _styleButton, GUILayout.Height(32f)))
                 _merchantTab = 0;
-            if (GUILayout.Button(dm.Tr("menu_merchant_horses_tab"), _styleButton, GUILayout.Height(30f)))
+            if (GUILayout.Button(dm.Tr("menu_merchant_horses_tab"), _styleButton, GUILayout.Height(32f)))
                 _merchantTab = 1;
             GUILayout.EndHorizontal();
             GUILayout.Space(8f);
 
-            _scrollPos = GUILayout.BeginScrollView(_scrollPos, GUILayout.Height(325f));
+            _scrollPos = GUILayout.BeginScrollView(_scrollPos, GUILayout.Height(365f));
 
             if (_merchantTab == 0)
             {
@@ -555,17 +753,19 @@ namespace HorseFarm.UI
                     int owned = InventorySystem.GetItemCount(st, item.id);
                     GUILayout.BeginVertical(_styleTag);
                     GUILayout.BeginHorizontal();
+                    GUILayout.Box(GetIconForItem(item), GUIStyle.none, GUILayout.Width(28f), GUILayout.Height(28f));
+                    GUILayout.Space(8f);
                     GUILayout.BeginVertical();
-                    GUILayout.Label($"{dm.Tr(item.nameKey)} (Envanterde: {owned})", _styleTitle);
+                    GUILayout.Label($"{dm.Tr(item.nameKey)}  (Çantada: {owned})", _styleTitle);
                     GUILayout.Label(dm.Tr(item.descKey), _styleSmall);
                     GUILayout.EndVertical();
                     GUILayout.FlexibleSpace();
 
                     if (regionUnlocked)
                     {
-                        if (GUILayout.Button(dm.Tr("btn_buy", item.price), _styleButton, GUILayout.Width(135f), GUILayout.Height(28f)))
+                        if (GUILayout.Button(dm.Tr("btn_buy", item.price), _styleButton, GUILayout.Width(120f), GUILayout.Height(30f)))
                             GameManager.Instance.BuyItemFromMerchant(item.id, 1);
-                        if (GUILayout.Button(dm.Tr("btn_buy_5", item.price * 5), _styleButton, GUILayout.Width(120f), GUILayout.Height(28f)))
+                        if (GUILayout.Button(dm.Tr("btn_buy_5", item.price * 5), _styleButton, GUILayout.Width(110f), GUILayout.Height(30f)))
                             GameManager.Instance.BuyItemFromMerchant(item.id, 5);
                     }
                     else
@@ -586,20 +786,20 @@ namespace HorseFarm.UI
                 {
                     bool unlocked = EconomySystem.IsBreedUnlocked(st, breed);
                     string rarityName = dm.Tr(dm.GetRaritySetting(breed.rarity).nameKey);
-                    var feedCfg = dm.GetItem(breed.requiredFeedId);
-                    string feedName = feedCfg != null ? dm.Tr(feedCfg.nameKey) : breed.requiredFeedId;
 
                     GUILayout.BeginVertical(_styleTag);
                     GUILayout.BeginHorizontal();
+                    GUILayout.Box(HudIconFactory.Horse, GUIStyle.none, GUILayout.Width(28f), GUILayout.Height(28f));
+                    GUILayout.Space(8f);
                     GUILayout.BeginVertical();
                     GUILayout.Label($"{dm.Tr(breed.nameKey)} — [{rarityName}]", _styleTitle);
-                    GUILayout.Label($"{dm.Tr(breed.descKey)} | Hız: {breed.minSpeed}-{breed.maxSpeed} | Zorunlu Yem: {feedName}", _styleSmall);
+                    GUILayout.Label($"{dm.Tr(breed.descKey)} | Hız: {breed.minSpeed}-{breed.maxSpeed}", _styleSmall);
                     GUILayout.EndVertical();
                     GUILayout.FlexibleSpace();
 
                     if (unlocked)
                     {
-                        if (GUILayout.Button(dm.Tr("btn_buy", breed.price), _styleButton, GUILayout.Width(155f), GUILayout.Height(30f)))
+                        if (GUILayout.Button(dm.Tr("btn_buy", breed.price), _styleButton, GUILayout.Width(150f), GUILayout.Height(32f)))
                             GameManager.Instance.BuyHorseFromMerchant(breed.id);
                     }
                     else
@@ -629,26 +829,23 @@ namespace HorseFarm.UI
             GUILayout.Label(dm.Tr("menu_market_title"), _styleHeader);
             GUILayout.Space(8f);
 
-            _scrollPos = GUILayout.BeginScrollView(_scrollPos, GUILayout.Height(350f));
+            _scrollPos = GUILayout.BeginScrollView(_scrollPos, GUILayout.Height(400f));
             for (int i = 0; i < st.horses.Count; i++)
             {
                 var h = st.horses[i];
                 var breed = dm.GetBreed(h.breedId);
                 string bName = breed != null ? dm.Tr(breed.nameKey) : h.breedId;
                 int sellPrice = EconomySystem.CalculateHorseSellPrice(h, dm);
-                var ctrl = GameManager.Instance.FindHorseController(h.id);
-                bool following = ctrl != null && ctrl.CurrentState == HorseAIState.Follow;
 
                 GUILayout.BeginVertical(_styleTag);
                 GUILayout.BeginHorizontal();
                 GUILayout.BeginVertical();
-                string followBadge = following ? " [Seni Takip Ediyor]" : "";
-                GUILayout.Label($"{h.name} ({bName}){followBadge}", _styleTitle);
-                GUILayout.Label($"Sevgi (Güven): {Mathf.RoundToInt(h.trust)}/100 | Hız: {h.genes.speed} | Dayanıklılık: {h.genes.stamina}", _styleSmall);
+                GUILayout.Label($"{h.name} ({bName})", _styleTitle);
+                GUILayout.Label($"Sevgi: {Mathf.RoundToInt(h.trust)}/100 | Hız: {h.genes.speed} | Dayanıklılık: {h.genes.stamina}", _styleSmall);
                 GUILayout.EndVertical();
                 GUILayout.FlexibleSpace();
 
-                if (GUILayout.Button(dm.Tr("btn_sell", sellPrice), _styleButton, GUILayout.Width(150f), GUILayout.Height(30f)))
+                if (GUILayout.Button(dm.Tr("btn_sell", sellPrice), _styleButton, GUILayout.Width(155f), GUILayout.Height(32f)))
                 {
                     GameManager.Instance.SellHorseAtMarket(h);
                     break;
@@ -668,7 +865,6 @@ namespace HorseFarm.UI
             GUILayout.Label(dm.Tr("menu_barn_title"), _styleHeader);
             GUILayout.Space(8f);
 
-            // Barn Upgrade Row
             int nextBarnLv = st.upgrades.barn + 1;
             BarnUpgradeConfig nextBarn = null;
             foreach (var b in dm.Balance.barnUpgrades)
@@ -680,19 +876,15 @@ namespace HorseFarm.UI
             GUILayout.FlexibleSpace();
             if (nextBarn != null)
             {
-                if (GUILayout.Button($"Kota {nextBarn.capacity} → " + dm.Tr("btn_upgrade", nextBarn.cost), _styleButton, GUILayout.Width(210f), GUILayout.Height(28f)))
+                if (GUILayout.Button($"Kota {nextBarn.capacity} → " + dm.Tr("btn_upgrade", nextBarn.cost), _styleButton, GUILayout.Width(220f), GUILayout.Height(30f)))
                     GameManager.Instance.UpgradeBarn();
             }
-            else
-            {
-                GUILayout.Label("Maksimum Seviye", _styleSmall);
-            }
+            else GUILayout.Label("Maksimum Seviye", _styleSmall);
             GUILayout.EndHorizontal();
             GUILayout.EndVertical();
 
             GUILayout.Space(6f);
 
-            // Storage Upgrade Row
             int nextStorLv = st.upgrades.storage + 1;
             StorageUpgradeConfig nextStor = null;
             foreach (var s in dm.Balance.storageUpgrades)
@@ -704,40 +896,37 @@ namespace HorseFarm.UI
             GUILayout.FlexibleSpace();
             if (nextStor != null)
             {
-                if (GUILayout.Button($"{nextStor.slots} Slot → " + dm.Tr("btn_upgrade", nextStor.cost), _styleButton, GUILayout.Width(210f), GUILayout.Height(28f)))
+                if (GUILayout.Button($"{nextStor.slots} Slot → " + dm.Tr("btn_upgrade", nextStor.cost), _styleButton, GUILayout.Width(220f), GUILayout.Height(30f)))
                     GameManager.Instance.UpgradeStorage();
             }
-            else
-            {
-                GUILayout.Label("Maksimum Seviye", _styleSmall);
-            }
+            else GUILayout.Label("Maksimum Seviye", _styleSmall);
             GUILayout.EndHorizontal();
             GUILayout.EndVertical();
 
             GUILayout.Space(8f);
 
-            // Audio Settings (GDD Phase 8)
             if (AudioManager.Instance != null)
             {
                 GUILayout.BeginHorizontal();
                 GUILayout.Label("Müzik Sesi:", _styleBody, GUILayout.Width(90f));
-                AudioManager.Instance.musicVolume = GUILayout.HorizontalSlider(AudioManager.Instance.musicVolume, 0f, 1f, GUILayout.Width(140f));
+                AudioManager.Instance.musicVolume = GUILayout.HorizontalSlider(AudioManager.Instance.musicVolume, 0f, 1f, GUILayout.Width(160f));
                 GUILayout.Space(20f);
                 GUILayout.Label("Efekt Sesi:", _styleBody, GUILayout.Width(90f));
-                AudioManager.Instance.sfxVolume = GUILayout.HorizontalSlider(AudioManager.Instance.sfxVolume, 0f, 1f, GUILayout.Width(140f));
+                AudioManager.Instance.sfxVolume = GUILayout.HorizontalSlider(AudioManager.Instance.sfxVolume, 0f, 1f, GUILayout.Width(160f));
                 GUILayout.EndHorizontal();
             }
 
             GUILayout.Space(8f);
-            _scrollPos = GUILayout.BeginScrollView(_scrollPos, GUILayout.Height(210f));
+            _scrollPos = GUILayout.BeginScrollView(_scrollPos, GUILayout.Height(245f));
             for (int i = 0; i < st.horses.Count; i++)
             {
                 var h = st.horses[i];
                 var breed = dm.GetBreed(h.breedId);
                 string bName = breed != null ? dm.Tr(breed.nameKey) : h.breedId;
+                string sickTxt = h.isSick ? " [HASTA!]" : "";
                 GUILayout.BeginVertical(_styleTag);
                 GUILayout.BeginHorizontal();
-                GUILayout.Label($"{h.name} ({bName}) — Açlık: {Mathf.RoundToInt(h.hunger)} | Susuzluk: {Mathf.RoundToInt(h.thirst)} | Sevgi: {Mathf.RoundToInt(h.trust)}", _styleBody);
+                GUILayout.Label($"{h.name} ({bName}){sickTxt} — Açlık: {Mathf.RoundToInt(h.hunger)} | Susuzluk: {Mathf.RoundToInt(h.thirst)} | Sevgi: {Mathf.RoundToInt(h.trust)}", _styleBody);
                 GUILayout.FlexibleSpace();
                 if (GUILayout.Button("Bakım", _styleButton, GUILayout.Width(80f)))
                 {
@@ -759,7 +948,7 @@ namespace HorseFarm.UI
             GUILayout.Label(dm.Tr("menu_quests_title"), _styleHeader);
             GUILayout.Space(8f);
 
-            _scrollPos = GUILayout.BeginScrollView(_scrollPos, GUILayout.Height(350f));
+            _scrollPos = GUILayout.BeginScrollView(_scrollPos, GUILayout.Height(400f));
             foreach (var q in dm.Quests.quests)
             {
                 bool active = st.activeQuests.Contains(q.id);
@@ -779,7 +968,7 @@ namespace HorseFarm.UI
 
                 if (!active && !completed && regionOk && prereqOk)
                 {
-                    if (GUILayout.Button(dm.Tr("btn_accept_quest"), _styleButton, GUILayout.Width(120f), GUILayout.Height(28f)))
+                    if (GUILayout.Button(dm.Tr("btn_accept_quest"), _styleButton, GUILayout.Width(120f), GUILayout.Height(30f)))
                         QuestSystem.AcceptQuest(st, dm, q.id);
                 }
                 GUILayout.EndHorizontal();
@@ -797,7 +986,7 @@ namespace HorseFarm.UI
             GUILayout.Label(dm.Tr("menu_regions_title"), _styleHeader);
             GUILayout.Space(8f);
 
-            _scrollPos = GUILayout.BeginScrollView(_scrollPos, GUILayout.Height(350f));
+            _scrollPos = GUILayout.BeginScrollView(_scrollPos, GUILayout.Height(400f));
             foreach (var r in dm.Regions.regions)
             {
                 bool unlocked = st.level >= r.unlockLevel || st.unlockedRegions.Contains(r.id);
@@ -812,9 +1001,7 @@ namespace HorseFarm.UI
                 GUILayout.FlexibleSpace();
 
                 if (current)
-                {
                     GUILayout.Label("Şu An Buradasın", _styleTitle, GUILayout.Width(140f));
-                }
                 else if (unlocked)
                 {
                     if (GUILayout.Button(dm.Tr("btn_travel"), _styleButton, GUILayout.Width(130f), GUILayout.Height(30f)))
@@ -824,9 +1011,7 @@ namespace HorseFarm.UI
                     }
                 }
                 else
-                {
                     GUILayout.Label($"Seviye {r.unlockLevel} Gerekli", _styleSmall, GUILayout.Width(140f));
-                }
 
                 GUILayout.EndHorizontal();
                 GUILayout.EndVertical();
@@ -849,46 +1034,79 @@ namespace HorseFarm.UI
             string bName = breed != null ? dm.Tr(breed.nameKey) : h.breedId;
             string sexName = h.sex == "mare" ? dm.Tr("sex_mare") : dm.Tr("sex_stallion");
             string rarityName = dm.Tr(dm.GetRaritySetting(h.rarity).nameKey);
-            string reqFeedId = breed != null ? breed.requiredFeedId : "item_basic_feed";
-            var feedItem = dm.GetItem(reqFeedId);
-            string feedName = feedItem != null ? dm.Tr(feedItem.nameKey) : reqFeedId;
+            HorseController ctrl = GameManager.Instance.FindHorseController(h.id);
 
-            int feedCount = InventorySystem.GetItemCount(GameManager.Instance.State, reqFeedId);
             int waterCount = InventorySystem.GetItemCount(GameManager.Instance.State, "item_water");
             int groomCount = InventorySystem.GetItemCount(GameManager.Instance.State, "item_grooming_kit");
+            int medCount = InventorySystem.GetItemCount(GameManager.Instance.State, "item_medicine");
 
-            GUILayout.Label($"{h.name} — {bName} ({rarityName})", _styleHeader);
+            GUILayout.Label($"{h.name} — {bName} ({rarityName})" + (h.isSick ? "  [✚ HASTA!]" : ""), _styleHeader);
             GUILayout.Label($"Cinsiyet: {sexName} | Hız: {h.genes.speed} | Dayanıklılık: {h.genes.stamina}", _styleBody);
-            GUILayout.Space(12f);
+            GUILayout.Space(8f);
 
             float crit = dm.Balance.needs.criticalThreshold;
-
-            Rect hRect = GUILayoutUtility.GetRect(600f, 24f);
-            DrawProgressBar(hRect, h.hunger / 100f, h.hunger >= crit ? _texRed : _texGold,
+            DrawProgressBar(GUILayoutUtility.GetRect(660f, 22f), h.hunger / 100f, h.hunger >= crit ? _texRed : _texGold,
                 $"{dm.Tr("horse_hunger")}: {Mathf.RoundToInt(h.hunger)} / 100");
-            GUILayout.Space(8f);
-
-            Rect tRect = GUILayoutUtility.GetRect(600f, 24f);
-            DrawProgressBar(tRect, h.thirst / 100f, h.thirst >= crit ? _texRed : _texBlue,
+            GUILayout.Space(5f);
+            DrawProgressBar(GUILayoutUtility.GetRect(660f, 22f), h.thirst / 100f, h.thirst >= crit ? _texRed : _texBlue,
                 $"{dm.Tr("horse_thirst")}: {Mathf.RoundToInt(h.thirst)} / 100");
-            GUILayout.Space(8f);
+            GUILayout.Space(5f);
+            DrawProgressBar(GUILayoutUtility.GetRect(660f, 22f), h.trust / 100f, _texGreen,
+                $"{dm.Tr("horse_trust")}: {Mathf.RoundToInt(h.trust)} / 100 (≥60 olunca takip eder)");
+            GUILayout.Space(10f);
 
-            Rect trRect = GUILayoutUtility.GetRect(600f, 24f);
-            DrawProgressBar(trRect, h.trust / 100f, _texGreen,
-                $"{dm.Tr("horse_trust")}: {Mathf.RoundToInt(h.trust)} / 100 (≥60 olunca seni takip eder)");
-
-            GUILayout.Space(18f);
-
-            if (GUILayout.Button($"{dm.Tr("btn_feed", feedName)} [Envanterde: {feedCount}]", _styleButton, GUILayout.Height(38f)))
-                GameManager.Instance.FeedHorse(h);
-
-            GUILayout.Space(6f);
-            if (GUILayout.Button($"{dm.Tr("btn_water")} [Envanterde: {waterCount}]", _styleButton, GUILayout.Height(38f)))
+            // Quick Actions Row (Water, Groom, Heal, Lead, Mount)
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button($"Su Ver ({waterCount})", _styleButton, GUILayout.Height(34f)))
                 GameManager.Instance.WaterHorse(h);
+            if (GUILayout.Button($"Tımarla ({groomCount})", _styleButton, GUILayout.Height(34f)))
+                GameManager.Instance.GroomHorse(h);
+            if (GUILayout.Button($"İyileştir ({medCount})", _styleButton, GUILayout.Height(34f)))
+                GameManager.Instance.HealHorse(h);
+            GUILayout.EndHorizontal();
 
             GUILayout.Space(6f);
-            if (GUILayout.Button($"{dm.Tr("btn_groom")} [Envanterde: {groomCount}]", _styleButton, GUILayout.Height(38f)))
-                GameManager.Instance.GroomHorse(h);
+            GUILayout.BeginHorizontal();
+            bool isLeading = PlayerController.Instance != null && PlayerController.Instance.LedHorse == ctrl;
+            if (GUILayout.Button(isLeading ? dm.Tr("btn_stop_lead") : dm.Tr("btn_lead"), _styleButton, GUILayout.Height(34f)))
+            {
+                PlayerController.Instance?.ToggleLeadHorse(ctrl);
+                SetMenu(ActiveModalMenu.None);
+            }
+            if (GUILayout.Button(dm.Tr("btn_mount"), _styleButton, GUILayout.Height(34f)))
+            {
+                PlayerController.Instance?.MountHorse(ctrl);
+                SetMenu(ActiveModalMenu.None);
+            }
+            GUILayout.EndHorizontal();
+
+            GUILayout.Space(10f);
+            GUILayout.Label("Besleme — Çantandaki Yemleri Seç (Elma en çok açlık doldurur!):", _styleTitle);
+
+            _scrollPos = GUILayout.BeginScrollView(_scrollPos, GUILayout.Height(165f));
+            var feeds = GameManager.Instance.GetAvailableFeedsInInventory();
+            if (feeds.Count == 0)
+            {
+                GUILayout.Label("Çantanda yem yok! Tüccardan Arpa, Buğday, Darı, Sebze, Meyve al veya ağaçlardan Elma topla.", _styleSmall);
+            }
+            else
+            {
+                for (int i = 0; i < feeds.Count; i++)
+                {
+                    var f = feeds[i];
+                    int cnt = InventorySystem.GetItemCount(GameManager.Instance.State, f.id);
+                    GUILayout.BeginHorizontal(_styleTag);
+                    GUILayout.Box(GetIconForItem(f), GUIStyle.none, GUILayout.Width(24f), GUILayout.Height(24f));
+                    GUILayout.Space(6f);
+                    GUILayout.Label($"{dm.Tr(f.nameKey)} (x{cnt}) — Açlık -{Mathf.RoundToInt(f.hungerReduction)}, Sevgi +{Mathf.RoundToInt(f.trustGain)}", _styleBody);
+                    GUILayout.FlexibleSpace();
+                    if (GUILayout.Button("Yedir", _styleButton, GUILayout.Width(100f), GUILayout.Height(26f)))
+                        GameManager.Instance.FeedHorse(h, f.id);
+                    GUILayout.EndHorizontal();
+                    GUILayout.Space(3f);
+                }
+            }
+            GUILayout.EndScrollView();
         }
 
         private void DrawProgressBar(Rect rect, float normalizedValue, Texture2D fillTex, string label)

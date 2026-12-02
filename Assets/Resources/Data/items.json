@@ -23,6 +23,72 @@
       "requiredRegionId": "region_starter_farm"
     },
     {
+      "id": "item_millet",
+      "nameKey": "item_millet_name",
+      "descKey": "item_millet_desc",
+      "category": "feed",
+      "hungerReduction": 28,
+      "thirstReduction": 0,
+      "trustGain": 2,
+      "price": 9,
+      "requiredRegionId": "region_starter_farm"
+    },
+    {
+      "id": "item_barley",
+      "nameKey": "item_barley_name",
+      "descKey": "item_barley_desc",
+      "category": "feed",
+      "hungerReduction": 35,
+      "thirstReduction": 0,
+      "trustGain": 3,
+      "price": 12,
+      "requiredRegionId": "region_starter_farm"
+    },
+    {
+      "id": "item_wheat",
+      "nameKey": "item_wheat_name",
+      "descKey": "item_wheat_desc",
+      "category": "feed",
+      "hungerReduction": 40,
+      "thirstReduction": 0,
+      "trustGain": 3,
+      "price": 15,
+      "requiredRegionId": "region_starter_farm"
+    },
+    {
+      "id": "item_vegetables",
+      "nameKey": "item_vegetables_name",
+      "descKey": "item_vegetables_desc",
+      "category": "feed",
+      "hungerReduction": 45,
+      "thirstReduction": 5,
+      "trustGain": 5,
+      "price": 18,
+      "requiredRegionId": "region_starter_farm"
+    },
+    {
+      "id": "item_fruits",
+      "nameKey": "item_fruits_name",
+      "descKey": "item_fruits_desc",
+      "category": "feed",
+      "hungerReduction": 52,
+      "thirstReduction": 8,
+      "trustGain": 6,
+      "price": 24,
+      "requiredRegionId": "region_starter_farm"
+    },
+    {
+      "id": "item_apple",
+      "nameKey": "item_apple_name",
+      "descKey": "item_apple_desc",
+      "category": "feed",
+      "hungerReduction": 62,
+      "thirstReduction": 10,
+      "trustGain": 8,
+      "price": 22,
+      "requiredRegionId": "region_starter_farm"
+    },
+    {
       "id": "item_grooming_kit",
       "nameKey": "item_grooming_kit_name",
       "descKey": "item_grooming_kit_desc",
@@ -34,13 +100,24 @@
       "requiredRegionId": "region_starter_farm"
     },
     {
+      "id": "item_medicine",
+      "nameKey": "item_medicine_name",
+      "descKey": "item_medicine_desc",
+      "category": "medicine",
+      "hungerReduction": 0,
+      "thirstReduction": 0,
+      "trustGain": 6,
+      "price": 35,
+      "requiredRegionId": "region_starter_farm"
+    },
+    {
       "id": "item_highland_herb",
       "nameKey": "item_highland_herb_name",
       "descKey": "item_highland_herb_desc",
       "category": "feed",
-      "hungerReduction": 30,
+      "hungerReduction": 38,
       "thirstReduction": 0,
-      "trustGain": 5,
+      "trustGain": 6,
       "price": 20,
       "requiredRegionId": "region_highlands"
     },
@@ -49,9 +126,9 @@
       "nameKey": "item_forest_berry_name",
       "descKey": "item_forest_berry_desc",
       "category": "feed",
-      "hungerReduction": 30,
+      "hungerReduction": 40,
       "thirstReduction": 0,
-      "trustGain": 5,
+      "trustGain": 6,
       "price": 20,
       "requiredRegionId": "region_deep_forest"
     },
@@ -60,9 +137,9 @@
       "nameKey": "item_mountain_grass_name",
       "descKey": "item_mountain_grass_desc",
       "category": "feed",
-      "hungerReduction": 35,
+      "hungerReduction": 42,
       "thirstReduction": 0,
-      "trustGain": 6,
+      "trustGain": 7,
       "price": 25,
       "requiredRegionId": "region_deep_forest"
     },
@@ -71,9 +148,9 @@
       "nameKey": "item_oasis_date_name",
       "descKey": "item_oasis_date_desc",
       "category": "feed",
-      "hungerReduction": 35,
-      "thirstReduction": 5,
-      "trustGain": 5,
+      "hungerReduction": 45,
+      "thirstReduction": 8,
+      "trustGain": 7,
       "price": 30,
       "requiredRegionId": "region_hidden_oasis"
     },
@@ -82,9 +159,9 @@
       "nameKey": "item_steppe_grass_name",
       "descKey": "item_steppe_grass_desc",
       "category": "feed",
-      "hungerReduction": 40,
+      "hungerReduction": 48,
       "thirstReduction": 0,
-      "trustGain": 7,
+      "trustGain": 8,
       "price": 35,
       "requiredRegionId": "region_hidden_oasis"
     }

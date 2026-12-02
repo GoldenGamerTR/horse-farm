@@ -7,7 +7,7 @@ namespace HorseFarm.Audio
         public static AudioManager Instance { get; private set; }
 
         [Range(0f, 1f)] public float musicVolume = 0.35f;
-        [Range(0f, 1f)] public float sfxVolume = 0.65f;
+        [Range(0f, 1f)] public float sfxVolume = 0.72f;
 
         private AudioSource _calmMusicSource;
         private AudioSource _dangerMusicSource;
@@ -18,6 +18,7 @@ namespace HorseFarm.Audio
         private AudioClip _clipChew;
         private AudioClip _clipDrink;
         private AudioClip _clipNeigh;
+        private AudioClip _clipSnort;
         private AudioClip _clipGroom;
         private AudioClip _clipCoin;
         private AudioClip _clipClick;
@@ -25,6 +26,10 @@ namespace HorseFarm.Audio
         private AudioClip _clipWolfHowl;
         private AudioClip _clipScream;
         private AudioClip _clipAlarm;
+        private AudioClip _clipApplePick;
+        private AudioClip _clipClean;
+        private AudioClip _clipHeal;
+        private AudioClip _clipMount;
 
         private void Awake()
         {
@@ -75,20 +80,32 @@ namespace HorseFarm.Audio
         }
 
         public void PlayFootstep() => PlayClip(_clipFootstep, 0.35f);
-        public void PlayChew() => PlayClip(_clipChew, 0.7f);
-        public void PlayDrink() => PlayClip(_clipDrink, 0.7f);
-        public void PlayNeigh() => PlayClip(_clipNeigh, 0.8f);
+        public void PlayChew() => PlayClip(_clipChew, 0.75f);
+        public void PlayDrink() => PlayClip(_clipDrink, 0.75f);
+        public void PlayNeigh()
+        {
+            if (_sfxSource == null || _clipNeigh == null) return;
+            _sfxSource.pitch = Random.Range(0.92f, 1.08f);
+            _sfxSource.PlayOneShot(_clipNeigh, sfxVolume * 0.95f);
+            _sfxSource.pitch = 1f;
+        }
+        public void PlaySnort() => PlayClip(_clipSnort, 0.65f);
         public void PlayGroom() => PlayClip(_clipGroom, 0.7f);
         public void PlayCoin() => PlayClip(_clipCoin, 0.85f);
-        public void PlayClick() => PlayClip(_clipClick, 0.5f);
+        public void PlayClick() => PlayClip(_clipClick, 0.45f);
         public void PlayLevelUp() => PlayClip(_clipLevelUp, 0.9f);
         public void PlayWolfHowl() => PlayClip(_clipWolfHowl, 0.95f);
         public void PlayScream() => PlayClip(_clipScream, 0.9f);
-        public void PlayAlarm() => PlayClip(_clipAlarm, 0.8f);
+        public void PlayAlarm() => PlayClip(_clipAlarm, 0.85f);
+        public void PlayApplePick() => PlayClip(_clipApplePick, 0.75f);
+        public void PlayClean() => PlayClip(_clipClean, 0.75f);
+        public void PlayHeal() => PlayClip(_clipHeal, 0.85f);
+        public void PlayMount() => PlayClip(_clipMount, 0.75f);
 
         private void PlayClip(AudioClip clip, float scale = 1f)
         {
             if (clip == null || _sfxSource == null) return;
+            _sfxSource.pitch = 1f;
             _sfxSource.PlayOneShot(clip, sfxVolume * scale);
         }
 
@@ -107,8 +124,8 @@ namespace HorseFarm.Audio
                 float freq = notes[noteIdx];
                 float localT = (i % samplesPerNote) / (float)sampleRate;
                 float env = Mathf.Exp(-localT * 2.8f);
-                float pad = Mathf.Sin(2f * Mathf.PI * (freq * 0.5f) * (i / (float)sampleRate)) * 0.15f;
-                float pluck = (Mathf.Sin(2f * Mathf.PI * freq * localT) + 0.35f * Mathf.Sin(4f * Mathf.PI * freq * localT)) * env * 0.25f;
+                float pad = Mathf.Sin(2f * Mathf.PI * (freq * 0.5f) * (i / (float)sampleRate)) * 0.14f;
+                float pluck = (Mathf.Sin(2f * Mathf.PI * freq * localT) + 0.35f * Mathf.Sin(4f * Mathf.PI * freq * localT)) * env * 0.24f;
                 calmData[i] = Mathf.Clamp(pad + pluck, -0.8f, 0.8f);
             }
             _calmMusicSource.clip = CreateClip("CalmLoop", calmData, sampleRate);
@@ -130,16 +147,60 @@ namespace HorseFarm.Audio
             _dangerMusicSource.clip = CreateClip("DangerLoop", dangerData, sampleRate);
 
             _clipFootstep = CreateTone("Footstep", 95f, 65f, 0.08f, 0.35f, sampleRate);
-            _clipChew = CreateTone("Chew", 240f, 180f, 0.22f, 0.3f, sampleRate);
-            _clipDrink = CreateTone("Drink", 320f, 480f, 0.25f, 0.2f, sampleRate);
-            _clipNeigh = CreateTone("Neigh", 620f, 440f, 0.45f, 0.15f, sampleRate);
+            _clipChew = CreateTone("Chew", 240f, 180f, 0.24f, 0.32f, sampleRate);
+            _clipDrink = CreateTone("Drink", 320f, 480f, 0.26f, 0.18f, sampleRate);
+            _clipNeigh = CreateHorseNeighClip(sampleRate);
+            _clipSnort = CreateTone("Snort", 190f, 110f, 0.28f, 0.55f, sampleRate);
             _clipGroom = CreateTone("Groom", 180f, 220f, 0.25f, 0.45f, sampleRate);
-            _clipCoin = CreateTone("Coin", 880f, 1320f, 0.22f, 0.05f, sampleRate);
-            _clipClick = CreateTone("Click", 600f, 750f, 0.05f, 0.05f, sampleRate);
-            _clipLevelUp = CreateTone("LevelUp", 523.25f, 1046.5f, 0.55f, 0.05f, sampleRate);
-            _clipWolfHowl = CreateTone("WolfHowl", 280f, 420f, 0.85f, 0.1f, sampleRate);
-            _clipScream = CreateTone("Scream", 360f, 520f, 0.35f, 0.25f, sampleRate);
-            _clipAlarm = CreateTone("Alarm", 740f, 520f, 0.4f, 0.1f, sampleRate);
+            _clipCoin = CreateTone("Coin", 880f, 1320f, 0.22f, 0.04f, sampleRate);
+            _clipClick = CreateTone("Click", 600f, 750f, 0.05f, 0.04f, sampleRate);
+            _clipLevelUp = CreateTone("LevelUp", 523.25f, 1046.5f, 0.55f, 0.04f, sampleRate);
+            _clipWolfHowl = CreateTone("WolfHowl", 270f, 430f, 0.90f, 0.08f, sampleRate);
+            _clipScream = CreateTone("Scream", 360f, 520f, 0.35f, 0.22f, sampleRate);
+            _clipAlarm = CreateTone("Alarm", 740f, 520f, 0.40f, 0.08f, sampleRate);
+            _clipApplePick = CreateTone("ApplePick", 520f, 840f, 0.14f, 0.06f, sampleRate);
+            _clipClean = CreateTone("Clean", 220f, 380f, 0.22f, 0.40f, sampleRate);
+            _clipHeal = CreateTone("Heal", 440f, 880f, 0.45f, 0.04f, sampleRate);
+            _clipMount = CreateTone("Mount", 180f, 280f, 0.18f, 0.25f, sampleRate);
+        }
+
+        // Expressive multi-harmonic horse whinny/neigh (high attack + vibrato descending cadence)
+        private AudioClip CreateHorseNeighClip(int sampleRate)
+        {
+            float duration = 0.85f;
+            int count = Mathf.RoundToInt(duration * sampleRate);
+            float[] data = new float[count];
+            float phase = 0f;
+            uint rng = 98765u;
+
+            for (int i = 0; i < count; i++)
+            {
+                float u = i / (float)count;
+                float t = i / (float)sampleRate;
+
+                // Pitch envelope: sharp rise to ~860Hz then vibrato descent down to ~360Hz
+                float baseFreq = u < 0.18f
+                    ? Mathf.Lerp(540f, 880f, u / 0.18f)
+                    : Mathf.Lerp(880f, 360f, (u - 0.18f) / 0.82f);
+
+                float vibrato = Mathf.Sin(2f * Mathf.PI * 16.5f * t) * 42f * (0.4f + 0.6f * u);
+                float freq = Mathf.Max(180f, baseFreq + vibrato);
+                phase += (2f * Mathf.PI * freq) / sampleRate;
+
+                // Amplitude pulse / whinny tremor
+                float tremor = 0.72f + 0.28f * Mathf.Sin(2f * Mathf.PI * 15f * t);
+                float env = u < 0.08f ? (u / 0.08f) : Mathf.Pow(1f - ((u - 0.08f) / 0.92f), 0.75f);
+
+                rng = rng * 1664525u + 1013904223u;
+                float breath = ((rng & 0xFFFF) / 32768f - 1f) * 0.12f;
+
+                float voice = Mathf.Sin(phase) * 0.55f
+                    + Mathf.Sin(phase * 2.0f) * 0.28f
+                    + Mathf.Sin(phase * 3.0f) * 0.14f;
+
+                data[i] = Mathf.Clamp((voice + breath) * env * tremor * 0.75f, -0.95f, 0.95f);
+            }
+            return CreateClip("HorseNeigh", data, sampleRate);
         }
 
         private AudioClip CreateTone(string name, float startFreq, float endFreq, float duration, float noiseMix, int sampleRate)

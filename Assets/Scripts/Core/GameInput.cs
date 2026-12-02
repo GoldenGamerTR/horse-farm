@@ -51,6 +51,18 @@ namespace HorseFarm.Core
             return kb != null && kb.fKey.wasPressedThisFrame;
         }
 
+        public static bool IsMountPressed()
+        {
+            var kb = Keyboard.current;
+            return kb != null && kb.rKey.wasPressedThisFrame;
+        }
+
+        public static bool IsLeadPressed()
+        {
+            var kb = Keyboard.current;
+            return kb != null && kb.gKey.wasPressedThisFrame;
+        }
+
         public static bool IsInventoryPressed()
         {
             var kb = Keyboard.current;
@@ -79,6 +91,18 @@ namespace HorseFarm.Core
         {
             var kb = Keyboard.current;
             return kb != null && kb.tKey.wasPressedThisFrame;
+        }
+
+        public static bool IsThiefTestPressed()
+        {
+            var kb = Keyboard.current;
+            return kb != null && kb.yKey.wasPressedThisFrame;
+        }
+
+        public static bool IsSkipTimePressed()
+        {
+            var kb = Keyboard.current;
+            return kb != null && kb.nKey.wasPressedThisFrame;
         }
 
         public static bool IsEscapePressed()

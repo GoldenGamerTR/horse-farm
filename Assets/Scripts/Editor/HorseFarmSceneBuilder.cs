@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using System.IO;
 using UnityEditor;
 using UnityEditor.Animations;
 using UnityEditor.SceneManagement;
@@ -22,7 +21,7 @@ namespace HorseFarm.EditorTools
             EditorApplication.delayCall += () =>
             {
                 if (!EditorApplication.isPlayingOrWillChangePlaymode &&
-                    (GameObject.Find("_HorseFarmSystems") == null || GameObject.Find("FenceWallCollider") == null))
+                    (GameObject.Find("_HorseFarmSystems") == null || GameObject.Find("FarmLanterns") == null))
                 {
                     BuildCompleteScene();
                 }
@@ -33,8 +32,12 @@ namespace HorseFarm.EditorTools
         public static void BuildCompleteScene()
         {
             UpgradeAllMaterialsToURP();
+
+            AnimationClip slowRunClip = ConfigureSlowRunHumanoidClip();
+            AnimatorController cowboyAc = CreateCowboyAnimatorController(slowRunClip);
             AnimatorController horseAc = CreateHorseAnimatorController();
             GameObject wolfConfiguredPrefab = CreateConfiguredWolfPrefab();
+            GameObject thiefConfiguredPrefab = CreateConfiguredThiefPrefab(slowRunClip);
 
             Scene scene = EditorSceneManager.OpenScene("Assets/Scenes/SampleScene.unity", OpenSceneMode.Single);
 
@@ -66,7 +69,7 @@ namespace HorseFarm.EditorTools
             }
             mainCam.clearFlags = CameraClearFlags.SolidColor;
             mainCam.backgroundColor = new Color(0.53f, 0.81f, 0.92f);
-            mainCam.farClipPlane = 300f;
+            mainCam.farClipPlane = 320f;
 
             if (dirLight == null)
             {
@@ -79,19 +82,26 @@ namespace HorseFarm.EditorTools
             dirLight.intensity = 1.25f;
             dirLight.shadows = LightShadows.Soft;
 
-            // 1. Build Farm Environment using POLYGON_Farm assets
-            Renderer groundRenderer = BuildFarmWorld();
+            // 1. Build Lush, Rich Farm Environment using POLYGON_Farm assets
+            List<Light> nightLanterns = new List<Light>();
+            Renderer groundRenderer = BuildFarmWorld(nightLanterns);
 
             // 2. Build Interactive Stations (Barn, Merchant, Market, Region Gate)
             BuildInteractiveStations();
 
-            // 3. Build Player Character using Malbers Animations/Cowboy
-            PlayerController playerCtrl = BuildPlayerCharacter(mainCam.transform);
+            // 3. Build Player Character using Malbers Animations/Cowboy + Slow Run Humanoid Animator
+            PlayerController playerCtrl = BuildPlayerCharacter(mainCam.transform, cowboyAc);
 
             // 4. Build Core Systems Manager Object
             GameObject sysRoot = new GameObject("_HorseFarmSystems");
             sysRoot.AddComponent<DataManager>();
             sysRoot.AddComponent<AudioManager>();
+
+            DayNightCycleManager dayNight = sysRoot.AddComponent<DayNightCycleManager>();
+            dayNight.directionalLight = dirLight;
+            dayNight.dayLengthSeconds = 300f;
+            dayNight.normalizedTime = 0.375f; // 09:00 AM
+            dayNight.nightLanternLights = nightLanterns;
 
             RegionEnvironmentController regEnv = sysRoot.AddComponent<RegionEnvironmentController>();
             regEnv.groundRenderer = groundRenderer;
@@ -99,12 +109,14 @@ namespace HorseFarm.EditorTools
 
             GameManager gm = sysRoot.AddComponent<GameManager>();
             gm.horseAnimatorController = horseAc;
+            gm.manurePrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Synty/PolygonDog/Prefabs/Props/SM_Prop_Poop_01.prefab");
             gm.pastureCenter = new Vector3(0f, 0f, 2f);
             gm.pastureExtents = new Vector2(11.5f, 7.2f);
             PopulateHorseCoatPrefabs(gm);
 
             DangerEventManager dangerMgr = sysRoot.AddComponent<DangerEventManager>();
             dangerMgr.wolfPrefab = wolfConfiguredPrefab;
+            dangerMgr.thiefPrefab = thiefConfiguredPrefab;
             dangerMgr.barnTargetPosition = new Vector3(0f, 0f, 17f);
 
             sysRoot.AddComponent<GameHUDAndMenus>();
@@ -118,7 +130,7 @@ namespace HorseFarm.EditorTools
             EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveScene(scene);
             AssetDatabase.SaveAssets();
-            Debug.Log("[HorseFarmSceneBuilder] Complete Horse Breeding Simulator scene built and saved successfully!");
+            Debug.Log("[HorseFarmSceneBuilder] Complete enriched Horse Farm scene built and saved successfully!");
         }
 
         [MenuItem("HorseFarm/Upgrade Materials to URP")]
@@ -218,6 +230,198 @@ namespace HorseFarm.EditorTools
             }
         }
 
+        // --- Configure User's "Assets/Slow Run.fbx" as Humanoid Looping In-Place Clip ---
+        private static AnimationClip ConfigureSlowRunHumanoidClip()
+        {
+            string fbxPath = "Assets/Slow Run.fbx";
+            ModelImporter importer = AssetImporter.GetAtPath(fbxPath) as ModelImporter;
+            if (importer != null)
+            {
+                bool needsReimport = false;
+                if (importer.animationType != ModelImporterAnimationType.Human)
+                {
+                    importer.animationType = ModelImporterAnimationType.Human;
+                    importer.avatarSetup = ModelImporterAvatarSetup.CreateFromThisModel;
+                    needsReimport = true;
+                }
+
+                ModelImporterClipAnimation[] clips = importer.clipAnimations;
+                if (clips == null || clips.Length == 0)
+                    clips = importer.defaultClipAnimations;
+
+                if (clips != null && clips.Length > 0)
+                {
+                    for (int i = 0; i < clips.Length; i++)
+                    {
+                        if (!clips[i].loopTime || !clips[i].lockRootPositionXZ || !clips[i].lockRootHeightY || !clips[i].lockRootRotation)
+                        {
+                            clips[i].loopTime = true;
+                            clips[i].loopPose = true;
+                            clips[i].lockRootRotation = true;
+                            clips[i].lockRootHeightY = true;
+                            clips[i].lockRootPositionXZ = true;
+                            clips[i].keepOriginalOrientation = true;
+                            clips[i].keepOriginalPositionY = true;
+                            clips[i].keepOriginalPositionXZ = true;
+                            needsReimport = true;
+                        }
+                    }
+                    importer.clipAnimations = clips;
+                }
+
+                if (needsReimport)
+                {
+                    importer.SaveAndReimport();
+                }
+            }
+
+            return LoadClipFromFbx(fbxPath);
+        }
+
+        // --- Create Humanoid Cowboy Animator using "Slow Run" for Walk & Fast Run + Relaxed Idle & Riding ---
+        private static AnimatorController CreateCowboyAnimatorController(AnimationClip slowRunClip)
+        {
+            if (!AssetDatabase.IsValidFolder("Assets/Animations"))
+                AssetDatabase.CreateFolder("Assets", "Animations");
+
+            AnimationClip idleClip = CreateHumanoidPoseClip("Assets/Animations/CowboyIdle.anim", true, false, false);
+            AnimationClip rideClip = CreateHumanoidPoseClip("Assets/Animations/CowboyRide.anim", true, true, false);
+            AnimationClip screamClip = CreateHumanoidPoseClip("Assets/Animations/CowboyScream.anim", false, false, true);
+
+            string controllerPath = "Assets/Animations/CowboyAnimator.controller";
+            AnimatorController ac = AnimatorController.CreateAnimatorControllerAtPath(controllerPath);
+
+            ac.AddParameter("Speed", AnimatorControllerParameterType.Float);
+            ac.AddParameter("IsRiding", AnimatorControllerParameterType.Bool);
+            ac.AddParameter("Scream", AnimatorControllerParameterType.Trigger);
+
+            AnimatorStateMachine sm = ac.layers[0].stateMachine;
+
+            AnimatorState stIdle = sm.AddState("Idle");
+            stIdle.motion = idleClip;
+            sm.defaultState = stIdle;
+
+            // Walk uses user's "Slow Run" clip cleanly
+            AnimatorState stWalk = sm.AddState("Walk");
+            stWalk.motion = slowRunClip != null ? slowRunClip : idleClip;
+            stWalk.speed = 0.92f;
+
+            // Run uses user's "Slow Run" clip faster and energetically
+            AnimatorState stRun = sm.AddState("Run");
+            stRun.motion = slowRunClip != null ? slowRunClip : idleClip;
+            stRun.speed = 1.42f;
+
+            AnimatorState stRide = sm.AddState("Ride");
+            stRide.motion = rideClip;
+
+            AnimatorState stScream = sm.AddState("Scream");
+            stScream.motion = screamClip;
+
+            // Idle <-> Walk <-> Run
+            AddFloatTransition(stIdle, stWalk, "Speed", AnimatorConditionMode.Greater, 0.2f, 0.14f);
+            AddFloatTransition(stWalk, stIdle, "Speed", AnimatorConditionMode.Less, 0.15f, 0.16f);
+            AddFloatTransition(stWalk, stRun, "Speed", AnimatorConditionMode.Greater, 1.55f, 0.15f);
+            AddFloatTransition(stRun, stWalk, "Speed", AnimatorConditionMode.Less, 1.45f, 0.15f);
+            AddFloatTransition(stRun, stIdle, "Speed", AnimatorConditionMode.Less, 0.15f, 0.18f);
+
+            // Riding transitions
+            var toRide = sm.AddAnyStateTransition(stRide);
+            toRide.hasExitTime = false;
+            toRide.canTransitionToSelf = false;
+            toRide.duration = 0.15f;
+            toRide.AddCondition(AnimatorConditionMode.If, 0f, "IsRiding");
+
+            var exitRide = stRide.AddTransition(stIdle);
+            exitRide.hasExitTime = false;
+            exitRide.duration = 0.15f;
+            exitRide.AddCondition(AnimatorConditionMode.IfNot, 0f, "IsRiding");
+
+            // Scream transitions
+            var toScream = sm.AddAnyStateTransition(stScream);
+            toScream.hasExitTime = false;
+            toScream.canTransitionToSelf = false;
+            toScream.duration = 0.10f;
+            toScream.AddCondition(AnimatorConditionMode.If, 0f, "Scream");
+            toScream.AddCondition(AnimatorConditionMode.IfNot, 0f, "IsRiding");
+
+            var exitScream = stScream.AddTransition(stIdle);
+            exitScream.hasExitTime = true;
+            exitScream.exitTime = 0.90f;
+            exitScream.duration = 0.18f;
+
+            EditorUtility.SetDirty(ac);
+            return ac;
+        }
+
+        private static AnimationClip CreateHumanoidPoseClip(string assetPath, bool loop, bool isRiding, bool isScream)
+        {
+            AnimationClip clip = new AnimationClip();
+            float dur = isScream ? 0.75f : 2.0f;
+
+            if (isRiding)
+            {
+                // Natural horseback riding pose: thighs forward & spread, knees bent, arms forward holding reins
+                SetMuscleCurve(clip, "Left Upper Leg Front-Back", 0.52f, 0.52f, dur);
+                SetMuscleCurve(clip, "Right Upper Leg Front-Back", 0.52f, 0.52f, dur);
+                SetMuscleCurve(clip, "Left Upper Leg In-Out", -0.45f, -0.45f, dur);
+                SetMuscleCurve(clip, "Right Upper Leg In-Out", -0.45f, -0.45f, dur);
+                SetMuscleCurve(clip, "Left Lower Leg Stretch", -0.58f, -0.58f, dur);
+                SetMuscleCurve(clip, "Right Lower Leg Stretch", -0.58f, -0.58f, dur);
+                SetMuscleCurve(clip, "Left Arm Down-Up", -0.52f, -0.52f, dur);
+                SetMuscleCurve(clip, "Right Arm Down-Up", -0.52f, -0.52f, dur);
+                SetMuscleCurve(clip, "Left Arm Front-Back", 0.35f, 0.35f, dur);
+                SetMuscleCurve(clip, "Right Arm Front-Back", 0.35f, 0.35f, dur);
+                SetMuscleCurve(clip, "Left Forearm Stretch", -0.35f, -0.35f, dur);
+                SetMuscleCurve(clip, "Right Forearm Stretch", -0.35f, -0.35f, dur);
+                SetMuscleCurve(clip, "Spine Front-Back", 0.08f, 0.04f, dur);
+            }
+            else if (isScream)
+            {
+                // Expressive scream pose: chest slightly back, arms raised up/out, head tilted up
+                SetMuscleCurve(clip, "Spine Front-Back", -0.18f, -0.12f, dur);
+                SetMuscleCurve(clip, "Chest Front-Back", -0.18f, -0.10f, dur);
+                SetMuscleCurve(clip, "Head Nod Down-Up", 0.32f, 0.25f, dur);
+                SetMuscleCurve(clip, "Left Arm Down-Up", 0.42f, 0.35f, dur);
+                SetMuscleCurve(clip, "Right Arm Down-Up", 0.42f, 0.35f, dur);
+                SetMuscleCurve(clip, "Left Forearm Stretch", -0.25f, -0.20f, dur);
+                SetMuscleCurve(clip, "Right Forearm Stretch", -0.25f, -0.20f, dur);
+            }
+            else
+            {
+                // Relaxed natural standing idle pose (arms down at sides, gentle breathing)
+                SetMuscleCurve(clip, "Left Arm Down-Up", -0.78f, -0.75f, dur);
+                SetMuscleCurve(clip, "Right Arm Down-Up", -0.78f, -0.75f, dur);
+                SetMuscleCurve(clip, "Left Forearm Stretch", -0.12f, -0.15f, dur);
+                SetMuscleCurve(clip, "Right Forearm Stretch", -0.12f, -0.15f, dur);
+                SetMuscleCurve(clip, "Left Shoulder Down-Up", -0.18f, -0.14f, dur);
+                SetMuscleCurve(clip, "Right Shoulder Down-Up", -0.18f, -0.14f, dur);
+                SetMuscleCurve(clip, "Spine Front-Back", 0.02f, -0.02f, dur);
+                SetMuscleCurve(clip, "Chest Front-Back", 0.04f, -0.02f, dur);
+                SetMuscleCurve(clip, "Left Upper Leg In-Out", -0.04f, -0.04f, dur);
+                SetMuscleCurve(clip, "Right Upper Leg In-Out", -0.04f, -0.04f, dur);
+            }
+
+            AnimationClipSettings settings = AnimationUtility.GetAnimationClipSettings(clip);
+            settings.loopTime = loop;
+            settings.loopBlend = loop;
+            AnimationUtility.SetAnimationClipSettings(clip, settings);
+
+            AssetDatabase.DeleteAsset(assetPath);
+            AssetDatabase.CreateAsset(clip, assetPath);
+            return AssetDatabase.LoadAssetAtPath<AnimationClip>(assetPath);
+        }
+
+        private static void SetMuscleCurve(AnimationClip clip, string muscleName, float vStart, float vMid, float dur)
+        {
+            AnimationCurve curve = new AnimationCurve(
+                new Keyframe(0f, vStart),
+                new Keyframe(dur * 0.5f, vMid),
+                new Keyframe(dur, vStart)
+            );
+            EditorCurveBinding binding = EditorCurveBinding.FloatCurve("", typeof(Animator), muscleName);
+            AnimationUtility.SetEditorCurve(clip, binding, curve);
+        }
+
         private static AnimatorController CreateHorseAnimatorController()
         {
             if (!AssetDatabase.IsValidFolder("Assets/Animations"))
@@ -234,8 +438,6 @@ namespace HorseFarm.EditorTools
             AnimationClip clipWalk = ConfigureHorseClip("Assets/LPHorse_Version_2_9/Version_2_9/Animations/Primary_Cycles/Rig_Collected_Walk_RM.anim", true, true);
             AnimationClip clipTrot = ConfigureHorseClip("Assets/LPHorse_Version_2_9/Version_2_9/Animations/Primary_Cycles/Rig_Extended_Trot_RM.anim", true, true);
             AnimationClip clipGallop = ConfigureHorseClip("Assets/LPHorse_Version_2_9/Version_2_9/Animations/Primary_Cycles/Rig_Gallop_Steady_RootMotion.anim", true, true);
-
-            // Ground Grazing clips: non-looping (loop = false) so they play once and finish!
             AnimationClip clipGrazeEnter = ConfigureHorseClip("Assets/LPHorse_Version_2_9/Version_2_9/Animations/Transitions/Rig_Graze_Transition.anim", false, true);
             AnimationClip clipGrazeMotion = ConfigureHorseClip("Assets/LPHorse_Version_2_9/Version_2_9/Animations/Additive_Animations/Full Body/Rig_Graze_Motion.anim", false, true);
             AnimationClip clipRear = ConfigureHorseClip("Assets/LPHorse_Version_2_9/Version_2_9/Animations/Primary_Actions/Rig_Rear_Up_Light_Left.anim", false, true);
@@ -255,7 +457,6 @@ namespace HorseFarm.EditorTools
             AnimatorState stGallop = sm.AddState("Gallop");
             stGallop.motion = clipGallop;
 
-            // GrazeEnter (lowers head to ground) -> Graze (chews grass on ground): both slowed down by 10% (speed = 0.9f)
             AnimatorState stGrazeEnter = sm.AddState("GrazeEnter");
             stGrazeEnter.motion = clipGrazeEnter;
             stGrazeEnter.speed = 0.9f;
@@ -267,30 +468,23 @@ namespace HorseFarm.EditorTools
             AnimatorState stRear = sm.AddState("RearUp");
             stRear.motion = clipRear;
 
-            // Locomotion Transitions
-            AddFloatTransition(stIdle, stWalk, "Speed", AnimatorConditionMode.Greater, 0.3f);
-            AddFloatTransition(stWalk, stIdle, "Speed", AnimatorConditionMode.Less, 0.25f);
+            AddFloatTransition(stIdle, stWalk, "Speed", AnimatorConditionMode.Greater, 0.3f, 0.2f);
+            AddFloatTransition(stWalk, stIdle, "Speed", AnimatorConditionMode.Less, 0.25f, 0.2f);
+            AddFloatTransition(stWalk, stTrot, "Speed", AnimatorConditionMode.Greater, 1.5f, 0.2f);
+            AddFloatTransition(stTrot, stWalk, "Speed", AnimatorConditionMode.Less, 1.4f, 0.2f);
+            AddFloatTransition(stTrot, stGallop, "Speed", AnimatorConditionMode.Greater, 2.4f, 0.2f);
+            AddFloatTransition(stGallop, stTrot, "Speed", AnimatorConditionMode.Less, 2.3f, 0.2f);
 
-            AddFloatTransition(stWalk, stTrot, "Speed", AnimatorConditionMode.Greater, 1.5f);
-            AddFloatTransition(stTrot, stWalk, "Speed", AnimatorConditionMode.Less, 1.4f);
-
-            AddFloatTransition(stTrot, stGallop, "Speed", AnimatorConditionMode.Greater, 2.4f);
-            AddFloatTransition(stGallop, stTrot, "Speed", AnimatorConditionMode.Less, 2.3f);
-
-            // Grazing Flow:
-            // 1) Idle -> GrazeEnter when IsGrazing == true
             var tToGrazeEnter = stIdle.AddTransition(stGrazeEnter);
             tToGrazeEnter.hasExitTime = false;
             tToGrazeEnter.duration = 0.25f;
             tToGrazeEnter.AddCondition(AnimatorConditionMode.If, 0f, "IsGrazing");
 
-            // 2) GrazeEnter -> Graze automatically when head reaches the ground
             var tEnterToGraze = stGrazeEnter.AddTransition(stGraze);
             tEnterToGraze.hasExitTime = true;
             tEnterToGraze.exitTime = 0.95f;
             tEnterToGraze.duration = 0.15f;
 
-            // 3) Graze -> Idle automatically when the ground grazing animation finishes (or if IsGrazing turns false)
             var tGrazeFinish = stGraze.AddTransition(stIdle);
             tGrazeFinish.hasExitTime = true;
             tGrazeFinish.exitTime = 0.98f;
@@ -331,11 +525,11 @@ namespace HorseFarm.EditorTools
             return ac;
         }
 
-        private static void AddFloatTransition(AnimatorState from, AnimatorState to, string param, AnimatorConditionMode mode, float threshold)
+        private static void AddFloatTransition(AnimatorState from, AnimatorState to, string param, AnimatorConditionMode mode, float threshold, float duration)
         {
             var tr = from.AddTransition(to);
             tr.hasExitTime = false;
-            tr.duration = 0.2f;
+            tr.duration = duration;
             tr.AddCondition(mode, threshold, param);
         }
 
@@ -355,7 +549,6 @@ namespace HorseFarm.EditorTools
 
             if (zeroOutRootMotionDisplacement)
             {
-                // Flatten Rig/Root_Motion position displacement so _RM animations play in-place without snapping back 6.8m on loop
                 string[] props = { "m_LocalPosition.x", "m_LocalPosition.y", "m_LocalPosition.z" };
                 foreach (string prop in props)
                 {
@@ -371,10 +564,7 @@ namespace HorseFarm.EditorTools
                 }
             }
 
-            if (dirty)
-            {
-                EditorUtility.SetDirty(clip);
-            }
+            if (dirty) EditorUtility.SetDirty(clip);
             return clip;
         }
 
@@ -383,12 +573,28 @@ namespace HorseFarm.EditorTools
             if (!AssetDatabase.IsValidFolder("Assets/Animations"))
                 AssetDatabase.CreateFolder("Assets", "Animations");
 
+            // Ensure Dog Running FBX clip loops seamlessly with loopPose = true (fixes stutter/delay!)
+            string runFbxPath = "Assets/Synty/PolygonDog/Animations/Locomotion/_POLYGON_Dog_Locomotion_Running.fbx";
+            ModelImporter wolfRunImp = AssetImporter.GetAtPath(runFbxPath) as ModelImporter;
+            if (wolfRunImp != null)
+            {
+                var clips = wolfRunImp.clipAnimations;
+                if (clips == null || clips.Length == 0) clips = wolfRunImp.defaultClipAnimations;
+                if (clips != null && clips.Length > 0 && (!clips[0].loopTime || !clips[0].loopPose))
+                {
+                    clips[0].loopTime = true;
+                    clips[0].loopPose = true;
+                    wolfRunImp.clipAnimations = clips;
+                    wolfRunImp.SaveAndReimport();
+                }
+            }
+
             string wolfControllerPath = "Assets/Animations/WolfAnimator.controller";
             AnimatorController wolfAc = AnimatorController.CreateAnimatorControllerAtPath(wolfControllerPath);
             wolfAc.AddParameter("Speed", AnimatorControllerParameterType.Float);
             wolfAc.AddParameter("Flinch", AnimatorControllerParameterType.Trigger);
 
-            AnimationClip runClip = LoadClipFromFbx("Assets/Synty/PolygonDog/Animations/Locomotion/_POLYGON_Dog_Locomotion_Running.fbx");
+            AnimationClip runClip = LoadClipFromFbx(runFbxPath);
             AnimationClip cowerClip = LoadClipFromFbx("Assets/Synty/PolygonDog/Animations/Actions_Standing/_POLYGON_Dog_Action_Standing_Cower.fbx");
 
             AnimatorStateMachine sm = wolfAc.layers[0].stateMachine;
@@ -404,26 +610,26 @@ namespace HorseFarm.EditorTools
                 var tFlinch = sm.AddAnyStateTransition(stFlinch);
                 tFlinch.hasExitTime = false;
                 tFlinch.canTransitionToSelf = false;
-                tFlinch.duration = 0.1f;
+                tFlinch.duration = 0.08f;
                 tFlinch.AddCondition(AnimatorConditionMode.If, 0f, "Flinch");
 
                 var tBack = stFlinch.AddTransition(stRun);
                 tBack.hasExitTime = true;
                 tBack.exitTime = 0.85f;
-                tBack.duration = 0.15f;
+                tBack.duration = 0.12f;
             }
 
             EditorUtility.SetDirty(wolfAc);
 
             GameObject sourceWolf = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Synty/PolygonDog/Prefabs/Dogs/SK_Dog_Wolf_01.prefab");
-            if (sourceWolf == null)
-                return null;
+            if (sourceWolf == null) return null;
 
             GameObject tempInstance = (GameObject)PrefabUtility.InstantiatePrefab(sourceWolf);
             Animator anim = tempInstance.GetComponentInChildren<Animator>();
             if (anim == null) anim = tempInstance.AddComponent<Animator>();
             anim.runtimeAnimatorController = wolfAc;
             anim.applyRootMotion = false;
+            anim.cullingMode = AnimatorCullingMode.AlwaysAnimate;
 
             if (tempInstance.GetComponent<WolfController>() == null)
                 tempInstance.AddComponent<WolfController>();
@@ -432,6 +638,84 @@ namespace HorseFarm.EditorTools
             GameObject savedPrefab = PrefabUtility.SaveAsPrefabAsset(tempInstance, configuredPath);
             Object.DestroyImmediate(tempInstance);
             return savedPrefab;
+        }
+
+        private static GameObject CreateConfiguredThiefPrefab(AnimationClip slowRunClip)
+        {
+            if (!AssetDatabase.IsValidFolder("Assets/Animations"))
+                AssetDatabase.CreateFolder("Assets", "Animations");
+
+            string thiefAcPath = "Assets/Animations/ThiefAnimator.controller";
+            AnimatorController thiefAc = AnimatorController.CreateAnimatorControllerAtPath(thiefAcPath);
+            thiefAc.AddParameter("Speed", AnimatorControllerParameterType.Float);
+
+            AnimationClip idleClip = AssetDatabase.LoadAssetAtPath<AnimationClip>("Assets/Animations/CowboyIdle.anim");
+            AnimatorStateMachine sm = thiefAc.layers[0].stateMachine;
+            AnimatorState stRun = sm.AddState("Run");
+            stRun.motion = slowRunClip != null ? slowRunClip : idleClip;
+            stRun.speed = 1.15f;
+            sm.defaultState = stRun;
+
+            AnimatorState stIdle = sm.AddState("Idle");
+            stIdle.motion = idleClip;
+            AddFloatTransition(stRun, stIdle, "Speed", AnimatorConditionMode.Less, 0.2f, 0.15f);
+            AddFloatTransition(stIdle, stRun, "Speed", AnimatorConditionMode.Greater, 0.25f, 0.12f);
+            EditorUtility.SetDirty(thiefAc);
+
+            GameObject sourceChar = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/PolygonFarm/Prefabs/Characters/SM_Chr_Farmer_Male_01.prefab");
+            if (sourceChar == null) return null;
+
+            GameObject temp = (GameObject)PrefabUtility.InstantiatePrefab(sourceChar);
+            Animator anim = temp.GetComponentInChildren<Animator>();
+            if (anim != null)
+            {
+                anim.runtimeAnimatorController = thiefAc;
+                anim.applyRootMotion = false;
+                anim.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+            }
+
+            // Dark bandit outfit material so the Thief stands out unmistakably
+            Shader urpLit = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+            Material banditMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/Animations/ThiefBanditMat.mat");
+            if (banditMat == null)
+            {
+                banditMat = new Material(urpLit);
+                Color darkCol = new Color(0.14f, 0.12f, 0.15f);
+                banditMat.color = darkCol;
+                if (banditMat.HasProperty("_BaseColor")) banditMat.SetColor("_BaseColor", darkCol);
+                AssetDatabase.CreateAsset(banditMat, "Assets/Animations/ThiefBanditMat.mat");
+            }
+
+            foreach (var smr in temp.GetComponentsInChildren<SkinnedMeshRenderer>())
+            {
+                smr.sharedMaterial = banditMat;
+            }
+
+            // Red bandit bandana/beacon hat marker on top so player spots him even at night
+            GameObject hat = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            hat.name = "BanditHatMarker";
+            Object.DestroyImmediate(hat.GetComponent<Collider>());
+            hat.transform.SetParent(temp.transform, false);
+            hat.transform.localPosition = new Vector3(0f, 1.82f, 0f);
+            hat.transform.localScale = new Vector3(0.45f, 0.08f, 0.45f);
+            Material redMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/Animations/ThiefRedMat.mat");
+            if (redMat == null)
+            {
+                redMat = new Material(urpLit);
+                Color rc = new Color(0.85f, 0.14f, 0.14f);
+                redMat.color = rc;
+                if (redMat.HasProperty("_BaseColor")) redMat.SetColor("_BaseColor", rc);
+                AssetDatabase.CreateAsset(redMat, "Assets/Animations/ThiefRedMat.mat");
+            }
+            hat.GetComponent<Renderer>().sharedMaterial = redMat;
+
+            if (temp.GetComponent<ThiefController>() == null)
+                temp.AddComponent<ThiefController>();
+
+            string thiefPath = "Assets/Animations/ConfiguredThief.prefab";
+            GameObject saved = PrefabUtility.SaveAsPrefabAsset(temp, thiefPath);
+            Object.DestroyImmediate(temp);
+            return saved;
         }
 
         private static AnimationClip LoadClipFromFbx(string fbxPath)
@@ -445,7 +729,8 @@ namespace HorseFarm.EditorTools
             return null;
         }
 
-        private static Renderer BuildFarmWorld()
+        // --- Build Lush, Detailed, Full Farm Environment ---
+        private static Renderer BuildFarmWorld(List<Light> nightLanterns)
         {
             GameObject worldRoot = new GameObject("FarmWorld");
 
@@ -454,7 +739,7 @@ namespace HorseFarm.EditorTools
             ground.name = "FarmGround";
             ground.transform.SetParent(worldRoot.transform);
             ground.transform.position = Vector3.zero;
-            ground.transform.localScale = new Vector3(26f, 1f, 26f);
+            ground.transform.localScale = new Vector3(28f, 1f, 28f);
 
             Renderer groundRend = ground.GetComponent<Renderer>();
             Shader urpLit = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
@@ -470,71 +755,333 @@ namespace HorseFarm.EditorTools
             }
             groundRend.sharedMaterial = groundMat;
 
-            // Background Mountains Ring (POLYGON_Farm)
-            PlacePrefab("Assets/PolygonFarm/Prefabs/Generic/SM_Generic_Mountains_Grass_01.prefab", worldRoot.transform, new Vector3(0f, -1f, 95f), new Vector3(0f, 0f, 0f), new Vector3(1.5f, 1.4f, 1.5f), false);
-            PlacePrefab("Assets/PolygonFarm/Prefabs/Generic/SM_Generic_Mountains_Grass_02.prefab", worldRoot.transform, new Vector3(-85f, -1f, 65f), new Vector3(0f, -55f, 0f), new Vector3(1.4f, 1.3f, 1.4f), false);
-            PlacePrefab("Assets/PolygonFarm/Prefabs/Generic/SM_Generic_Mountains_Grass_02.prefab", worldRoot.transform, new Vector3(85f, -1f, 65f), new Vector3(0f, 55f, 0f), new Vector3(1.4f, 1.3f, 1.4f), false);
-            PlacePrefab("Assets/PolygonFarm/Prefabs/Generic/SM_Generic_Mountains_Snow_01.prefab", worldRoot.transform, new Vector3(0f, -2f, -110f), new Vector3(0f, 180f, 0f), new Vector3(1.4f, 1.2f, 1.4f), false);
+            // 1. Background Mountains, Rolling Hills & Sky Clouds
+            PlacePrefab("Assets/PolygonFarm/Prefabs/Generic/SM_Generic_Mountains_Grass_01.prefab", worldRoot.transform, new Vector3(0f, -1f, 75f), Vector3.zero, new Vector3(1.8f, 1.5f, 1.8f), false);
+            PlacePrefab("Assets/PolygonFarm/Prefabs/Generic/SM_Generic_Mountains_Grass_02.prefab", worldRoot.transform, new Vector3(-68f, -1f, 52f), new Vector3(0f, -45f, 0f), new Vector3(1.6f, 1.4f, 1.6f), false);
+            PlacePrefab("Assets/PolygonFarm/Prefabs/Generic/SM_Generic_Mountains_Grass_02.prefab", worldRoot.transform, new Vector3(68f, -1f, 52f), new Vector3(0f, 45f, 0f), new Vector3(1.6f, 1.4f, 1.6f), false);
+            PlacePrefab("Assets/PolygonFarm/Prefabs/Generic/SM_Generic_Ground_Hill_01.prefab", worldRoot.transform, new Vector3(-52f, -0.5f, 36f), new Vector3(0f, 20f, 0f), new Vector3(2.2f, 1.6f, 2.2f), false);
+            PlacePrefab("Assets/PolygonFarm/Prefabs/Generic/SM_Generic_Ground_Hill_02.prefab", worldRoot.transform, new Vector3(52f, -0.5f, 36f), new Vector3(0f, -25f, 0f), new Vector3(2.2f, 1.6f, 2.2f), false);
+            PlacePrefab("Assets/PolygonFarm/Prefabs/Generic/SM_Generic_Mountains_Soft_01.prefab", worldRoot.transform, new Vector3(-82f, -1f, -40f), new Vector3(0f, -110f, 0f), new Vector3(1.5f, 1.3f, 1.5f), false);
+            PlacePrefab("Assets/PolygonFarm/Prefabs/Generic/SM_Generic_Mountains_Soft_01.prefab", worldRoot.transform, new Vector3(82f, -1f, -40f), new Vector3(0f, 110f, 0f), new Vector3(1.5f, 1.3f, 1.5f), false);
+            PlacePrefab("Assets/PolygonFarm/Prefabs/Generic/SM_Generic_Mountains_Snow_01.prefab", worldRoot.transform, new Vector3(0f, -2f, -95f), new Vector3(0f, 180f, 0f), new Vector3(1.6f, 1.35f, 1.6f), false);
 
-            // Clouds
-            PlacePrefab("Assets/PolygonFarm/Prefabs/Generic/SM_Generic_Cloud_01.prefab", worldRoot.transform, new Vector3(-35f, 32f, 45f), Vector3.zero, Vector3.one * 1.4f, false);
-            PlacePrefab("Assets/PolygonFarm/Prefabs/Generic/SM_Generic_Cloud_02.prefab", worldRoot.transform, new Vector3(40f, 36f, 55f), Vector3.zero, Vector3.one * 1.5f, false);
-            PlacePrefab("Assets/PolygonFarm/Prefabs/Generic/SM_Generic_Cloud_03.prefab", worldRoot.transform, new Vector3(10f, 30f, -50f), Vector3.zero, Vector3.one * 1.3f, false);
+            PlacePrefab("Assets/PolygonFarm/Prefabs/Generic/SM_Generic_Cloud_01.prefab", worldRoot.transform, new Vector3(-38f, 34f, 45f), Vector3.zero, Vector3.one * 1.4f, false);
+            PlacePrefab("Assets/PolygonFarm/Prefabs/Generic/SM_Generic_Cloud_02.prefab", worldRoot.transform, new Vector3(42f, 38f, 55f), Vector3.zero, Vector3.one * 1.5f, false);
+            PlacePrefab("Assets/PolygonFarm/Prefabs/Generic/SM_Generic_Cloud_03.prefab", worldRoot.transform, new Vector3(10f, 32f, -50f), Vector3.zero, Vector3.one * 1.3f, false);
+            PlacePrefab("Assets/PolygonFarm/Prefabs/Generic/SM_Generic_Cloud_04.prefab", worldRoot.transform, new Vector3(-55f, 35f, -30f), Vector3.zero, Vector3.one * 1.3f, false);
 
-            // Secondary Farm Buildings (Farmhouse, Silos, Windmill, WaterTower, Shelter)
-            PlacePrefab("Assets/PolygonFarm/Prefabs/Buildings/SM_Bld_Farmhouse_01.prefab", worldRoot.transform, new Vector3(-25f, 0f, 16f), new Vector3(0f, 135f, 0f), Vector3.one, true);
-            PlacePrefab("Assets/PolygonFarm/Prefabs/Buildings/SM_Bld_Silo_01.prefab", worldRoot.transform, new Vector3(12f, 0f, 22f), Vector3.zero, Vector3.one, true);
-            PlacePrefab("Assets/PolygonFarm/Prefabs/Buildings/SM_Bld_Silo_Small_01.prefab", worldRoot.transform, new Vector3(16f, 0f, 21f), Vector3.zero, Vector3.one, true);
+            // 2. Flush Dirt Roads connecting Region Gate -> Merchant/Market Plaza -> Paddock Entrance
+            GameObject roadsRoot = new GameObject("FarmRoads");
+            roadsRoot.transform.SetParent(worldRoot.transform);
+            for (float z = -22f; z <= -14f; z += 4f)
+            {
+                PlacePrefab("Assets/PolygonFarm/Prefabs/Environments/SM_Env_Road_Dirt_Straight_01.prefab", roadsRoot.transform, new Vector3(0f, -0.06f, z), Vector3.zero, new Vector3(0.85f, 0.35f, 1f), false);
+            }
+            for (float x = -14f; x <= 14f; x += 4f)
+            {
+                if (Mathf.Abs(x) < 1f) continue;
+                PlacePrefab("Assets/PolygonFarm/Prefabs/Environments/SM_Env_Road_Dirt_Straight_01.prefab", roadsRoot.transform, new Vector3(x, -0.06f, -13.5f), new Vector3(0f, 90f, 0f), new Vector3(0.85f, 0.35f, 1f), false);
+            }
+
+            // 3. Farm Buildings & Courtyard Life
+            PlacePrefab("Assets/PolygonFarm/Prefabs/Buildings/SM_Bld_Farmhouse_01.prefab", worldRoot.transform, new Vector3(-26f, 0f, 15f), new Vector3(0f, 125f, 0f), Vector3.one, true);
+            PlacePrefab("Assets/PolygonFarm/Prefabs/Buildings/SM_Bld_Garage_01.prefab", worldRoot.transform, new Vector3(-29f, 0f, -1f), new Vector3(0f, 90f, 0f), Vector3.one, true);
+            PlacePrefab("Assets/PolygonFarm/Prefabs/Buildings/SM_Bld_Greenhouse_01.prefab", worldRoot.transform, new Vector3(26f, 0f, -4f), new Vector3(0f, -90f, 0f), Vector3.one, true);
+            PlacePrefab("Assets/PolygonFarm/Prefabs/Buildings/SM_Bld_Silo_Small_01.prefab", worldRoot.transform, new Vector3(11.5f, 0f, 21f), Vector3.zero, Vector3.one * 1.15f, true);
+            PlacePrefab("Assets/PolygonFarm/Prefabs/Buildings/SM_Bld_Silo_Small_01.prefab", worldRoot.transform, new Vector3(16.5f, 0f, 20.5f), Vector3.zero, Vector3.one * 0.92f, true);
             PlacePrefab("Assets/PolygonFarm/Prefabs/Buildings/SM_Bld_WaterTower_01.prefab", worldRoot.transform, new Vector3(-14f, 0f, 23f), Vector3.zero, Vector3.one, true);
-            PlacePrefab("Assets/PolygonFarm/Prefabs/Props/SM_Prop_Windmill_01.prefab", worldRoot.transform, new Vector3(24f, 0f, 14f), new Vector3(0f, -35f, 0f), Vector3.one, true);
-            PlacePrefab("Assets/PolygonFarm/Prefabs/Buildings/SM_Bld_Shelter_01.prefab", worldRoot.transform, new Vector3(-21f, 0f, 3f), new Vector3(0f, 90f, 0f), Vector3.one, true);
-            PlacePrefab("Assets/PolygonFarm/Prefabs/Props/SM_Prop_Well_01.prefab", worldRoot.transform, new Vector3(-20f, 0f, -5f), Vector3.zero, Vector3.one, true);
+            PlacePrefab("Assets/PolygonFarm/Prefabs/Props/SM_Prop_Windmill_01.prefab", worldRoot.transform, new Vector3(25f, 0f, 15f), new Vector3(0f, -35f, 0f), Vector3.one, true);
+            PlacePrefab("Assets/PolygonFarm/Prefabs/Buildings/SM_Bld_Shelter_01.prefab", worldRoot.transform, new Vector3(-21f, 0f, 5f), new Vector3(0f, 90f, 0f), Vector3.one, true);
+            PlacePrefab("Assets/PolygonFarm/Prefabs/Props/SM_Prop_Well_01.prefab", worldRoot.transform, new Vector3(-19.5f, 0f, -6f), Vector3.zero, Vector3.one, true);
+            PlacePrefab("Assets/PolygonFarm/Prefabs/Props/SM_Prop_Chicken_Coop_01.prefab", worldRoot.transform, new Vector3(-20f, 0f, 19f), new Vector3(0f, 40f, 0f), Vector3.one, true);
 
-            // Pasture Props tucked cleanly along the back/side fence edges so center pasture is wide open for horses
+            // Vehicles & Yard Props
+            PlacePrefab("Assets/PolygonFarm/Prefabs/Vehicles/SM_Veh_Tractor_01.prefab", worldRoot.transform, new Vector3(-22f, 0f, -15f), new Vector3(0f, 45f, 0f), Vector3.one, true);
+            PlacePrefab("Assets/PolygonFarm/Prefabs/Vehicles/SM_Veh_Pickup_01.prefab", worldRoot.transform, new Vector3(19f, 0f, -16f), new Vector3(0f, -35f, 0f), Vector3.one, true);
+            PlacePrefab("Assets/PolygonFarm/Prefabs/Props/SM_Prop_Wheelbarrow_01.prefab", worldRoot.transform, new Vector3(-17.5f, 0f, -11.5f), new Vector3(0f, 30f, 0f), Vector3.one, true);
+            PlacePrefab("Assets/PolygonFarm/Prefabs/Props/SM_Prop_Wood_Stack_01.prefab", worldRoot.transform, new Vector3(-18.5f, 0f, 11f), new Vector3(0f, 90f, 0f), Vector3.one, true);
+            PlacePrefab("Assets/PolygonFarm/Prefabs/Props/SM_Prop_Wood_Stack_02.prefab", worldRoot.transform, new Vector3(-18.5f, 0f, 13.5f), new Vector3(0f, 85f, 0f), Vector3.one, true);
+            PlacePrefab("Assets/PolygonFarm/Prefabs/Props/SM_Prop_Barrel_01.prefab", worldRoot.transform, new Vector3(17.5f, 0f, 10f), Vector3.zero, Vector3.one, true);
+            PlacePrefab("Assets/PolygonFarm/Prefabs/Props/SM_Prop_Barrel_02.prefab", worldRoot.transform, new Vector3(18.5f, 0f, 11.2f), new Vector3(0f, 40f, 0f), Vector3.one, true);
+            PlacePrefab("Assets/PolygonFarm/Prefabs/Props/SM_Prop_Crate_01.prefab", worldRoot.transform, new Vector3(17.5f, 0f, 12.2f), new Vector3(0f, 15f, 0f), Vector3.one, true);
+            PlacePrefab("Assets/PolygonFarm/Prefabs/Props/SM_Prop_Bench_01.prefab", worldRoot.transform, new Vector3(-14.5f, 0f, -12f), new Vector3(0f, 20f, 0f), Vector3.one, true);
+            PlacePrefab("Assets/PolygonFarm/Prefabs/Props/SM_Prop_Bench_01.prefab", worldRoot.transform, new Vector3(14.5f, 0f, -12f), new Vector3(0f, -20f, 0f), Vector3.one, true);
+            PlacePrefab("Assets/PolygonFarm/Prefabs/Props/SM_Prop_Beehive_01.prefab", worldRoot.transform, new Vector3(23f, 0f, 8f), new Vector3(0f, -45f, 0f), Vector3.one, true);
+            PlacePrefab("Assets/PolygonFarm/Prefabs/Props/SM_Prop_Beehive_02.prefab", worldRoot.transform, new Vector3(24.5f, 0f, 9.2f), new Vector3(0f, -35f, 0f), Vector3.one, true);
+            PlacePrefab("Assets/PolygonFarm/Prefabs/Props/SM_Prop_Horse_Jump_02.prefab", worldRoot.transform, new Vector3(22f, 0f, -11f), new Vector3(0f, 15f, 0f), Vector3.one, true);
+            PlacePrefab("Assets/PolygonFarm/Prefabs/Props/SM_Prop_Watering_Can_01.prefab", worldRoot.transform, new Vector3(22.5f, 0f, -4.5f), Vector3.zero, Vector3.one, false);
+
+            // 4. Scenic Pond Area (Southeast side)
+            GameObject pondRoot = new GameObject("ScenicPond");
+            pondRoot.transform.SetParent(worldRoot.transform);
+            PlacePrefab("Assets/PolygonFarm/Prefabs/Environments/SM_Env_Pond_01.prefab", pondRoot.transform, new Vector3(29f, 0.02f, -18f), Vector3.zero, new Vector3(1.4f, 1f, 1.4f), false);
+            PlacePrefab("Assets/PolygonFarm/Prefabs/Environments/SM_Env_Reeds_01.prefab", pondRoot.transform, new Vector3(25.5f, 0f, -16f), Vector3.zero, Vector3.one * 1.2f, false);
+            PlacePrefab("Assets/PolygonFarm/Prefabs/Environments/SM_Env_Reeds_02.prefab", pondRoot.transform, new Vector3(32f, 0f, -19.5f), new Vector3(0f, 80f, 0f), Vector3.one * 1.2f, false);
+            PlacePrefab("Assets/PolygonFarm/Prefabs/Environments/SM_Env_Lillypads_01.prefab", pondRoot.transform, new Vector3(28.5f, 0.05f, -18f), Vector3.zero, Vector3.one * 1.2f, false);
+            PlacePrefab("Assets/PolygonFarm/Prefabs/Generic/SM_Generic_Small_Rocks_01.prefab", pondRoot.transform, new Vector3(25f, 0f, -20f), Vector3.zero, Vector3.one * 1.3f, true);
+            PlacePrefab("Assets/PolygonFarm/Prefabs/Generic/SM_Generic_Small_Rocks_02.prefab", pondRoot.transform, new Vector3(33f, 0f, -16f), new Vector3(0f, 45f, 0f), Vector3.one * 1.2f, true);
+
+            // 5. Vegetable, Corn, Pumpkin & Sunflower Garden (East behind Greenhouse & West)
+            GameObject gardenRoot = new GameObject("FarmGardens");
+            gardenRoot.transform.SetParent(worldRoot.transform);
+            for (int r = 0; r < 3; r++)
+            {
+                PlacePrefab("Assets/PolygonFarm/Prefabs/Environments/SM_Env_Vege_Rows_01.prefab", gardenRoot.transform, new Vector3(24f + r * 3.5f, 0f, 2f), Vector3.zero, Vector3.one, false);
+                PlacePrefab("Assets/PolygonFarm/Prefabs/Plants/SM_Prop_Plant_Wheat_Optimised_01.prefab", gardenRoot.transform, new Vector3(-28f - r * 3.2f, 0f, -13f), Vector3.zero, Vector3.one, false);
+                PlacePrefab("Assets/PolygonFarm/Prefabs/Plants/SM_Prop_Plant_Wheat_Optimised_02.prefab", gardenRoot.transform, new Vector3(-28f - r * 3.2f, 0f, -17f), Vector3.zero, Vector3.one, false);
+            }
+            PlacePrefab("Assets/PolygonFarm/Prefabs/Props/SM_Prop_Scarecrow_01.prefab", gardenRoot.transform, new Vector3(-31f, 0f, -15f), new Vector3(0f, 55f, 0f), Vector3.one, true);
+            PlacePrefab("Assets/PolygonFarm/Prefabs/Plants/SM_Prop_Pumpkin_01_L.prefab", gardenRoot.transform, new Vector3(21f, 0f, 3f), Vector3.zero, Vector3.one * 1.3f, false);
+            PlacePrefab("Assets/PolygonFarm/Prefabs/Plants/SM_Prop_Pumpkin_01_M.prefab", gardenRoot.transform, new Vector3(22.2f, 0f, 4.2f), new Vector3(0f, 40f, 0f), Vector3.one * 1.2f, false);
+            PlacePrefab("Assets/PolygonFarm/Prefabs/Plants/SM_Prop_Sunflower_01.prefab", gardenRoot.transform, new Vector3(21f, 0f, 0f), Vector3.zero, Vector3.one * 1.2f, false);
+            PlacePrefab("Assets/PolygonFarm/Prefabs/Plants/SM_Prop_Sunflower_02.prefab", gardenRoot.transform, new Vector3(21.8f, 0f, -1.2f), new Vector3(0f, 35f, 0f), Vector3.one * 1.2f, false);
+            PlacePrefab("Assets/PolygonFarm/Prefabs/Plants/SM_Prop_Sunflower_01.prefab", gardenRoot.transform, new Vector3(-18.5f, 0f, -1f), Vector3.zero, Vector3.one * 1.2f, false);
+
+            // 6. Pasture Props tucked cleanly along back fence
             PlacePrefab("Assets/PolygonFarm/Prefabs/Props/SM_Prop_Trough_01.prefab", worldRoot.transform, new Vector3(-10f, 0f, 12.2f), Vector3.zero, Vector3.one, true);
             PlacePrefab("Assets/PolygonFarm/Prefabs/Props/SM_Prop_Trough_01.prefab", worldRoot.transform, new Vector3(10f, 0f, 12.2f), Vector3.zero, Vector3.one, true);
             PlacePrefab("Assets/PolygonFarm/Prefabs/Props/SM_Prop_Hay_Bale_Round_01.prefab", worldRoot.transform, new Vector3(-13.5f, 0f, 11.8f), new Vector3(0f, 25f, 0f), Vector3.one, true);
             PlacePrefab("Assets/PolygonFarm/Prefabs/Props/SM_Prop_Hay_Bale_Square_01.prefab", worldRoot.transform, new Vector3(13.5f, 0f, 11.8f), new Vector3(0f, -15f, 0f), Vector3.one, true);
+            PlacePrefab("Assets/PolygonFarm/Prefabs/Props/SM_Prop_Hay_Bale_Round_02.prefab", worldRoot.transform, new Vector3(18.5f, 0f, 17.5f), new Vector3(0f, 15f, 0f), Vector3.one, true);
 
-            // Seamlessly connected 4-sided Wooden Paddock Fences
+            // 7. Seamlessly Connected Wooden Paddock Fences
             BuildPastureFences(worldRoot.transform);
 
-            // Trees, Rocks, Flowers around the outer Farm
-            string[] treePaths =
-            {
-                "Assets/PolygonFarm/Prefabs/Generic/SM_Generic_Tree_01.prefab",
-                "Assets/PolygonFarm/Prefabs/Generic/SM_Generic_Tree_02.prefab",
-                "Assets/PolygonFarm/Prefabs/Generic/SM_Generic_Tree_03.prefab",
-                "Assets/PolygonFarm/Prefabs/Environments/SM_Env_Tree_Apple_Grown_01.prefab",
-                "Assets/PolygonFarm/Prefabs/Environments/SM_Env_Tree_Cherry_Grown_01.prefab"
-            };
+            // 8. Interactive Apple Orchard (Harvestable Trees with visible red apples!)
+            BuildInteractiveAppleOrchard(worldRoot.transform);
 
-            Vector3[] treePositions =
-            {
-                new Vector3(-24f, 0f, 2f), new Vector3(-28f, 0f, -10f), new Vector3(-22f, 0f, -20f),
-                new Vector3(-14f, 0f, -25f), new Vector3(14f, 0f, -25f), new Vector3(24f, 0f, -18f),
-                new Vector3(28f, 0f, -5f), new Vector3(26f, 0f, 6f), new Vector3(22f, 0f, 26f),
-                new Vector3(-20f, 0f, 28f), new Vector3(-32f, 0f, 12f), new Vector3(32f, 0f, 18f)
-            };
+            // 9. Dense Layered Forest Ring, Grass Patches, Wildflowers & Rocks
+            BuildLushForestAndFoliage(worldRoot.transform);
 
-            for (int i = 0; i < treePositions.Length; i++)
-            {
-                string tp = treePaths[i % treePaths.Length];
-                float scale = 0.9f + (i % 3) * 0.15f;
-                PlacePrefab(tp, worldRoot.transform, treePositions[i], new Vector3(0f, i * 47f, 0f), Vector3.one * scale, true);
-            }
-
-            for (int i = 0; i < 16; i++)
-            {
-                float ang = i * (Mathf.PI * 2f / 16f);
-                Vector3 pos = new Vector3(Mathf.Cos(ang) * 22f, 0f, Mathf.Sin(ang) * 20f);
-                PlacePrefab("Assets/PolygonFarm/Prefabs/Environments/SM_Env_Flowers_01.prefab", worldRoot.transform, pos, new Vector3(0f, i * 30f, 0f), Vector3.one, false);
-            }
+            // 10. Warm Farm Lanterns for Nighttime visibility
+            BuildNightLanterns(worldRoot.transform, nightLanterns);
 
             return groundRend;
         }
 
-        // Builds a 100% visually connected, continuous wooden fence enclosure using exact mesh bounds
+        private static void BuildInteractiveAppleOrchard(Transform parent)
+        {
+            GameObject orchardRoot = new GameObject("InteractiveAppleOrchard");
+            orchardRoot.transform.SetParent(parent);
+
+            GameObject appleTreePrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/PolygonFarm/Prefabs/Environments/SM_Env_Tree_Apple_Grown_01.prefab");
+            GameObject applePrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/PolygonFarm/Prefabs/Plants/SM_Prop_Apple_01.prefab");
+            if (appleTreePrefab == null) return;
+
+            // Signpost announcing the Apple Orchard
+            PlacePrefab("Assets/PolygonFarm/Prefabs/Props/SM_Prop_Sign_Apples_01.prefab", orchardRoot.transform, new Vector3(18f, 0f, -8f), new Vector3(0f, -45f, 0f), Vector3.one, false);
+
+            Vector3[] appleTreePositions =
+            {
+                new Vector3(19.5f, 0f, -5.5f),
+                new Vector3(20.0f, 0f, 1.5f),
+                new Vector3(19.5f, 0f, 7.5f),
+                new Vector3(-19.5f, 0f, -8.5f),
+                new Vector3(-20.5f, 0f, -2.5f),
+                new Vector3(-13.5f, 0f, -21f),
+                new Vector3(13.5f, 0f, -21f),
+                new Vector3(-7.5f, 0f, -22f)
+            };
+
+            Vector3[] appleOffsets =
+            {
+                new Vector3(0.75f, 2.35f, 0.45f),
+                new Vector3(-0.70f, 2.55f, 0.55f),
+                new Vector3(0.35f, 2.70f, -0.75f),
+                new Vector3(-0.65f, 2.25f, -0.50f),
+                new Vector3(0.10f, 2.95f, 0.80f)
+            };
+
+            for (int i = 0; i < appleTreePositions.Length; i++)
+            {
+                GameObject tree = (GameObject)PrefabUtility.InstantiatePrefab(appleTreePrefab, orchardRoot.transform);
+                tree.name = $"AppleTree_Harvestable_{i + 1}";
+                tree.transform.position = appleTreePositions[i];
+                tree.transform.rotation = Quaternion.Euler(0f, i * 48f, 0f);
+                tree.transform.localScale = Vector3.one * 1.05f;
+
+                if (tree.GetComponentInChildren<Collider>() == null)
+                {
+                    CapsuleCollider cap = tree.AddComponent<CapsuleCollider>();
+                    cap.center = new Vector3(0f, 1.5f, 0f);
+                    cap.radius = 0.45f;
+                    cap.height = 3.2f;
+                }
+
+                FruitTreeInteractable fruitComp = tree.AddComponent<FruitTreeInteractable>();
+                fruitComp.yieldMin = 2;
+                fruitComp.yieldMax = 3;
+                fruitComp.regrowDurationSec = 45f;
+
+                if (applePrefab != null)
+                {
+                    for (int a = 0; a < appleOffsets.Length; a++)
+                    {
+                        GameObject apple = (GameObject)PrefabUtility.InstantiatePrefab(applePrefab, tree.transform);
+                        apple.transform.localPosition = appleOffsets[a];
+                        apple.transform.localScale = Vector3.one * 2.2f;
+                        foreach (var col in apple.GetComponentsInChildren<Collider>())
+                            Object.DestroyImmediate(col);
+                        fruitComp.fruitVisuals.Add(apple);
+                    }
+                }
+            }
+        }
+
+        private static void BuildLushForestAndFoliage(Transform parent)
+        {
+            GameObject foliageRoot = new GameObject("SurroundingForestAndFoliage");
+            foliageRoot.transform.SetParent(parent);
+
+            string[] variedTrees =
+            {
+                "Assets/PolygonFarm/Prefabs/Generic/SM_Generic_Tree_01.prefab",
+                "Assets/PolygonFarm/Prefabs/Generic/SM_Generic_Tree_02.prefab",
+                "Assets/PolygonFarm/Prefabs/Generic/SM_Generic_Tree_03.prefab",
+                "Assets/PolygonFarm/Prefabs/Generic/SM_Generic_Tree_04.prefab",
+                "Assets/PolygonFarm/Prefabs/Environments/SM_Env_Tree_Large_01.prefab",
+                "Assets/PolygonFarm/Prefabs/Environments/SM_Env_Tree_Cherry_Grown_01.prefab",
+                "Assets/PolygonFarm/Prefabs/Environments/SM_Env_Tree_Peach_Grown_01.prefab",
+                "Assets/PolygonFarm/Prefabs/Environments/SM_Env_Tree_Pear_Grown_01.prefab"
+            };
+
+            // Inner scenic trees (radius ~26–36m, avoiding south road corridor x in -6..6, z < -10)
+            int innerCount = 26;
+            for (int i = 0; i < innerCount; i++)
+            {
+                float ang = (i / (float)innerCount) * Mathf.PI * 2f;
+                float radius = 29f + (i % 3) * 4.5f;
+                float x = Mathf.Cos(ang) * radius;
+                float z = Mathf.Sin(ang) * radius;
+
+                // Keep front south entrance road & pond center clear
+                if (z < -12f && Mathf.Abs(x) < 7.5f) continue;
+                if (Vector2.Distance(new Vector2(x, z), new Vector2(29f, -18f)) < 5.5f) continue;
+                if (Vector2.Distance(new Vector2(x, z), new Vector2(-26f, 15f)) < 6.5f) continue;
+
+                string tp = variedTrees[i % variedTrees.Length];
+                float scale = 0.95f + (i % 4) * 0.14f;
+                PlacePrefab(tp, foliageRoot.transform, new Vector3(x, 0f, z), new Vector3(0f, i * 53f, 0f), Vector3.one * scale, true);
+            }
+
+            // Outer dense forest ring (radius ~42–58m)
+            int outerCount = 34;
+            for (int i = 0; i < outerCount; i++)
+            {
+                float ang = (i / (float)outerCount) * Mathf.PI * 2f + 0.12f;
+                float radius = 44f + (i % 4) * 4.5f;
+                float x = Mathf.Cos(ang) * radius;
+                float z = Mathf.Sin(ang) * radius;
+
+                string tp = (i % 5 == 0)
+                    ? "Assets/PolygonFarm/Prefabs/Generic/SM_Generic_Tree_Patch_01.prefab"
+                    : variedTrees[(i * 3) % variedTrees.Length];
+                float scale = 1.15f + (i % 3) * 0.22f;
+                PlacePrefab(tp, foliageRoot.transform, new Vector3(x, 0f, z), new Vector3(0f, i * 37f, 0f), Vector3.one * scale, false);
+            }
+
+            // Lush Grass Patches, Wildflowers & Pebbles scattered across the farm
+            string[] grassPrefabs =
+            {
+                "Assets/PolygonFarm/Prefabs/Generic/SM_Generic_Grass_Patch_01.prefab",
+                "Assets/PolygonFarm/Prefabs/Generic/SM_Generic_Grass_Patch_02.prefab",
+                "Assets/PolygonFarm/Prefabs/Generic/SM_Generic_Grass_Patch_03.prefab"
+            };
+            string[] flowerPrefabs =
+            {
+                "Assets/PolygonFarm/Prefabs/Environments/SM_Env_Flowers_01.prefab",
+                "Assets/PolygonFarm/Prefabs/Environments/SM_Env_Flowers_02.prefab",
+                "Assets/PolygonFarm/Prefabs/Environments/SM_Env_Flowers_03.prefab"
+            };
+            string[] rockPrefabs =
+            {
+                "Assets/PolygonFarm/Prefabs/Generic/SM_Generic_Small_Rocks_01.prefab",
+                "Assets/PolygonFarm/Prefabs/Generic/SM_Generic_Small_Rocks_03.prefab",
+                "Assets/PolygonFarm/Prefabs/Generic/SM_Generic_Small_Rocks_04.prefab"
+            };
+
+            for (int i = 0; i < 42; i++)
+            {
+                float ang = i * 0.72f;
+                float r = 17.5f + (i % 7) * 3.8f;
+                float x = Mathf.Cos(ang) * r;
+                float z = Mathf.Sin(ang) * r;
+                if (z < -11f && Mathf.Abs(x) < 4.5f) continue;
+
+                PlacePrefab(grassPrefabs[i % grassPrefabs.Length], foliageRoot.transform, new Vector3(x, 0f, z), new Vector3(0f, i * 41f, 0f), Vector3.one * (0.9f + (i % 3) * 0.25f), false);
+                if (i % 2 == 0)
+                    PlacePrefab(flowerPrefabs[i % flowerPrefabs.Length], foliageRoot.transform, new Vector3(x + 1.2f, 0f, z - 0.9f), new Vector3(0f, i * 29f, 0f), Vector3.one, false);
+                if (i % 4 == 0)
+                    PlacePrefab(rockPrefabs[i % rockPrefabs.Length], foliageRoot.transform, new Vector3(x - 1.5f, 0f, z + 1.1f), new Vector3(0f, i * 67f, 0f), Vector3.one, false);
+            }
+
+            // Soft non-colliding grass tufts & flowers dotted around the paddock edges
+            for (int i = 0; i < 20; i++)
+            {
+                float ang = i * (Mathf.PI * 2f / 20f);
+                float gx = Mathf.Cos(ang) * (12.8f + (i % 2) * 1.4f);
+                float gz = 2.0f + Mathf.Sin(ang) * (9.2f + (i % 2) * 1.0f);
+                PlacePrefab(grassPrefabs[i % grassPrefabs.Length], foliageRoot.transform, new Vector3(gx, 0f, gz), new Vector3(0f, i * 33f, 0f), Vector3.one * 0.85f, false);
+                if (i % 3 == 0)
+                    PlacePrefab(flowerPrefabs[i % flowerPrefabs.Length], foliageRoot.transform, new Vector3(gx * 0.92f, 0f, gz), new Vector3(0f, i * 55f, 0f), Vector3.one * 0.9f, false);
+            }
+        }
+
+        private static void BuildNightLanterns(Transform parent, List<Light> lanternsOut)
+        {
+            GameObject lanternRoot = new GameObject("FarmLanterns");
+            lanternRoot.transform.SetParent(parent);
+
+            Vector3[] lanternPositions =
+            {
+                new Vector3(0f, 3.6f, 15.2f),    // Barn Front Entrance
+                new Vector3(-9f, 3.2f, -12.8f),  // Merchant Stand
+                new Vector3(9f, 3.2f, -12.8f),   // Market Stand
+                new Vector3(0f, 3.5f, -16.8f),   // Region Gate
+                new Vector3(-22f, 3.6f, 12.5f),  // Farmhouse Porch
+                new Vector3(-16f, 2.5f, -10f),   // Paddock Front-Left Post
+                new Vector3(16f, 2.5f, -10f)     // Paddock Front-Right Post
+            };
+
+            Shader urpLit = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+            Material glowMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/Animations/LanternGlowMat.mat");
+            if (glowMat == null)
+            {
+                glowMat = new Material(urpLit);
+                Color warm = new Color(1f, 0.82f, 0.42f);
+                glowMat.color = warm;
+                if (glowMat.HasProperty("_BaseColor")) glowMat.SetColor("_BaseColor", warm);
+                if (glowMat.HasProperty("_EmissionColor"))
+                {
+                    glowMat.EnableKeyword("_EMISSION");
+                    glowMat.SetColor("_EmissionColor", warm * 2.2f);
+                }
+                AssetDatabase.CreateAsset(glowMat, "Assets/Animations/LanternGlowMat.mat");
+            }
+
+            for (int i = 0; i < lanternPositions.Length; i++)
+            {
+                GameObject lObj = new GameObject($"FarmLantern_{i + 1}");
+                lObj.transform.SetParent(lanternRoot.transform);
+                lObj.transform.position = lanternPositions[i];
+
+                Light pt = lObj.AddComponent<Light>();
+                pt.type = LightType.Point;
+                pt.color = new Color(1.0f, 0.78f, 0.42f);
+                pt.range = 18f;
+                pt.intensity = 0f;
+                pt.enabled = false;
+                lanternsOut.Add(pt);
+
+                GameObject bulb = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                bulb.name = "LanternBulb";
+                Object.DestroyImmediate(bulb.GetComponent<Collider>());
+                bulb.transform.SetParent(lObj.transform, false);
+                bulb.transform.localScale = Vector3.one * 0.28f;
+                bulb.GetComponent<Renderer>().sharedMaterial = glowMat;
+            }
+        }
+
         private static void BuildPastureFences(Transform parent)
         {
             GameObject fenceRoot = new GameObject("PastureFences");
@@ -547,22 +1094,11 @@ namespace HorseFarm.EditorTools
             GameObject polePrefab = AssetDatabase.LoadAssetAtPath<GameObject>(polePath);
             if (fencePrefab == null) return;
 
-            // Left wall: (-16, 0, -10) -> (-16, 0, 14)
             BuildConnectedFenceLine(fenceRoot.transform, new Vector3(-16f, 0f, -10f), new Vector3(-16f, 0f, 14f), fencePrefab, polePrefab);
-
-            // Right wall: (16, 0, -10) -> (16, 0, 14)
             BuildConnectedFenceLine(fenceRoot.transform, new Vector3(16f, 0f, -10f), new Vector3(16f, 0f, 14f), fencePrefab, polePrefab);
-
-            // Back Left wall (connects Left corner to Barn West wall): (-16, 0, 14) -> (-5.2, 0, 14)
             BuildConnectedFenceLine(fenceRoot.transform, new Vector3(-16f, 0f, 14f), new Vector3(-5.2f, 0f, 14f), fencePrefab, polePrefab);
-
-            // Back Right wall (connects Barn East wall to Right corner): (5.2, 0, 14) -> (16, 0, 14)
             BuildConnectedFenceLine(fenceRoot.transform, new Vector3(5.2f, 0f, 14f), new Vector3(16f, 0f, 14f), fencePrefab, polePrefab);
-
-            // Front Left wall (connects Left corner to Front Gate entrance): (-16, 0, -10) -> (-3.2, 0, -10)
             BuildConnectedFenceLine(fenceRoot.transform, new Vector3(-16f, 0f, -10f), new Vector3(-3.2f, 0f, -10f), fencePrefab, polePrefab);
-
-            // Front Right wall (connects Front Gate entrance to Right corner): (3.2, 0, -10) -> (16, 0, -10)
             BuildConnectedFenceLine(fenceRoot.transform, new Vector3(3.2f, 0f, -10f), new Vector3(16f, 0f, -10f), fencePrefab, polePrefab);
         }
 
@@ -584,16 +1120,12 @@ namespace HorseFarm.EditorTools
             Vector3 lineDir = lineVec / totalDist;
             int count = Mathf.Max(1, Mathf.RoundToInt(totalDist / rawLength));
             float segmentDist = totalDist / count;
-
-            // Slightly overlap each fence rail by 3% so rails are visually embedded inside the connecting posts with zero gap
             float lengthScale = (segmentDist / rawLength) * 1.03f;
 
-            // Compute rotation that aligns the mesh's long axis (+X or +Z) with lineDir
             Quaternion lineRot = Quaternion.LookRotation(lineDir, Vector3.up);
             Quaternion pieceRot = xIsLongAxis ? (lineRot * Quaternion.Euler(0f, -90f, 0f)) : lineRot;
             Vector3 pieceScale = xIsLongAxis ? new Vector3(lengthScale, 1f, 1f) : new Vector3(1f, 1f, lengthScale);
 
-            // Place a connecting vertical post at the start corner
             PlaceCenteredPole(parent, polePrefab, startPos, lineRot);
 
             for (int i = 0; i < count; i++)
@@ -604,17 +1136,14 @@ namespace HorseFarm.EditorTools
                 piece.transform.rotation = pieceRot;
                 piece.transform.localScale = pieceScale;
 
-                // Offset pivot so the scaled mesh bounds center lands on segCenterWorld
                 Vector3 scaledLocalCenter = Vector3.Scale(b.center, pieceScale);
                 Vector3 horizOffset = pieceRot * new Vector3(scaledLocalCenter.x, 0f, scaledLocalCenter.z);
                 piece.transform.position = segCenterWorld - horizOffset;
 
-                // Place a vertical wooden post at the end of every segment so adjacent rails meet inside a post
                 Vector3 jointPos = startPos + lineDir * ((i + 1) * segmentDist);
                 PlaceCenteredPole(parent, polePrefab, jointPos, lineRot);
             }
 
-            // Continuous BoxCollider wall for the entire fence segment
             GameObject wallColObj = new GameObject("FenceWallCollider");
             wallColObj.transform.SetParent(parent);
             wallColObj.transform.position = (startPos + endPos) * 0.5f + Vector3.up * 0.75f;
@@ -647,7 +1176,7 @@ namespace HorseFarm.EditorTools
         {
             GameObject stationsRoot = new GameObject("InteractiveStations");
 
-            // 1. Barn & Farm Upgrades Station (North center of pasture: z = 20)
+            // 1. Barn & Farm Upgrades Station
             GameObject barn = PlacePrefab("Assets/PolygonFarm/Prefabs/Buildings/SM_Bld_Barn_01.prefab",
                 stationsRoot.transform, new Vector3(0f, 0f, 20f), new Vector3(0f, 180f, 0f), Vector3.one, true);
             if (barn != null)
@@ -661,7 +1190,7 @@ namespace HorseFarm.EditorTools
                 st.promptKey = "prompt_barn_interact";
             }
 
-            // 2. Merchant Stand (West side outside paddock front: x = -9, z = -13.5)
+            // 2. Merchant Stand
             GameObject merchantStand = PlacePrefab("Assets/PolygonFarm/Prefabs/Buildings/SM_Bld_ProduceStand_01.prefab",
                 stationsRoot.transform, new Vector3(-9f, 0f, -13.5f), new Vector3(0f, 25f, 0f), Vector3.one, true);
             if (merchantStand != null)
@@ -673,13 +1202,17 @@ namespace HorseFarm.EditorTools
                     merchantStand.transform, new Vector3(-7.2f, 0f, -13.0f), Vector3.zero, Vector3.one, false);
                 PlacePrefab("Assets/PolygonFarm/Prefabs/Props/SM_Prop_Tool_Bucket_01.prefab",
                     merchantStand.transform, new Vector3(-10.5f, 0f, -12.8f), Vector3.zero, Vector3.one * 1.4f, false);
+                PlacePrefab("Assets/PolygonFarm/Prefabs/Plants/SM_Prop_Box_Apple_01.prefab",
+                    merchantStand.transform, new Vector3(-11.4f, 0f, -13.5f), new Vector3(0f, 20f, 0f), Vector3.one, false);
+                PlacePrefab("Assets/PolygonFarm/Prefabs/Plants/SM_Prop_Box_Carrot_01.prefab",
+                    merchantStand.transform, new Vector3(-6.8f, 0f, -14.1f), new Vector3(0f, 10f, 0f), Vector3.one, false);
 
                 var st = merchantStand.AddComponent<InteractableStation>();
                 st.stationType = StationType.Merchant;
                 st.promptKey = "prompt_merchant_interact";
             }
 
-            // 3. Market Stand for Selling Horses (East side outside paddock front: x = 9, z = -13.5)
+            // 3. Market Stand
             GameObject marketStand = PlacePrefab("Assets/PolygonFarm/Prefabs/Buildings/SM_Bld_ProduceStand_01.prefab",
                 stationsRoot.transform, new Vector3(9f, 0f, -13.5f), new Vector3(0f, -25f, 0f), Vector3.one, true);
             if (marketStand != null)
@@ -695,7 +1228,7 @@ namespace HorseFarm.EditorTools
                 st.promptKey = "prompt_market_interact";
             }
 
-            // 4. Region Travel Gate (South Road entrance: x = 0, z = -17.5)
+            // 4. Region Travel Gate
             GameObject regionGate = PlacePrefab("Assets/PolygonFarm/Prefabs/Props/SM_Prop_Ranch_Sign_01.prefab",
                 stationsRoot.transform, new Vector3(0f, 0f, -17.5f), Vector3.zero, Vector3.one, true);
             if (regionGate != null)
@@ -707,7 +1240,7 @@ namespace HorseFarm.EditorTools
             }
         }
 
-        private static PlayerController BuildPlayerCharacter(Transform camTransform)
+        private static PlayerController BuildPlayerCharacter(Transform camTransform, AnimatorController cowboyAc)
         {
             GameObject playerRoot = new GameObject("Player_Cowboy");
             playerRoot.transform.position = new Vector3(0f, 0.05f, -6f);
@@ -733,7 +1266,12 @@ namespace HorseFarm.EditorTools
 
                 Animator anim = model.GetComponentInChildren<Animator>();
                 if (anim != null)
-                    anim.enabled = false;
+                {
+                    anim.enabled = true;
+                    anim.runtimeAnimatorController = cowboyAc;
+                    anim.applyRootMotion = false;
+                    anim.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+                }
             }
 
             PlayerController pCtrl = playerRoot.AddComponent<PlayerController>();

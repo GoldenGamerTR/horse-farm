@@ -1,6 +1,7 @@
 using UnityEngine;
 using HorseFarm.Core;
 using HorseFarm.Player;
+using HorseFarm.Horse;
 using HorseFarm.World;
 using HorseFarm.Audio;
 
@@ -11,13 +12,25 @@ namespace HorseFarm.Events
         public static DangerEventManager Instance { get; private set; }
 
         public GameObject wolfPrefab;
+        public GameObject thiefPrefab;
         public Vector3 barnTargetPosition = new Vector3(0f, 0f, 15f);
 
         public bool IsEventActive { get; private set; }
         public WolfController ActiveWolf { get; private set; }
+        public ThiefController ActiveThief { get; private set; }
         public DangerEventConfig ActiveConfig { get; private set; }
         public int CurrentScreams { get; private set; }
-        public float DistanceToBarn { get; private set; }
+        public float DistanceToTarget { get; private set; }
+
+        public Vector3 ActiveThreatWorldPosition
+        {
+            get
+            {
+                if (ActiveWolf != null) return ActiveWolf.transform.position;
+                if (ActiveThief != null) return ActiveThief.transform.position;
+                return Vector3.zero;
+            }
+        }
 
         private float _nextEventTimer;
 
@@ -37,19 +50,19 @@ namespace HorseFarm.Events
             GameEvents.OnPlayerScream -= HandlePlayerScream;
         }
 
-        private void ScheduleNextEvent(bool useFullInterval)
+        private void ScheduleNextEvent(bool afterEvent)
         {
             var events = DataManager.Instance?.Events?.events;
             if (events != null && events.Count > 0)
             {
                 var cfg = events[0];
-                _nextEventTimer = useFullInterval
+                _nextEventTimer = afterEvent
                     ? Random.Range(cfg.intervalMinSec, cfg.intervalMaxSec)
-                    : Random.Range(cfg.intervalMinSec, cfg.intervalMaxSec);
+                    : Random.Range(90f, 160f);
             }
             else
             {
-                _nextEventTimer = 540f;
+                _nextEventTimer = 180f;
             }
         }
 
@@ -57,19 +70,49 @@ namespace HorseFarm.Events
         {
             if (GameInput.IsWolfTestPressed() && !IsEventActive)
             {
-                TriggerDangerEvent();
+                TriggerDangerEvent("wolf");
+            }
+            else if (GameInput.IsThiefTestPressed() && !IsEventActive)
+            {
+                TriggerDangerEvent("thief");
             }
 
             if (!IsEventActive)
             {
-                _nextEventTimer -= Time.deltaTime;
+                // Wolves attack much more frequently at night! (3x faster countdown at night)
+                bool isNight = DayNightCycleManager.Instance != null && DayNightCycleManager.Instance.IsNight;
+                float rate = isNight ? 3.0f : 1.0f;
+                _nextEventTimer -= Time.deltaTime * rate;
+
                 if (_nextEventTimer <= 0f)
                 {
-                    TriggerDangerEvent();
+                    // At night: 72% Wolf, 28% Thief; during Thief window (afternoon/dusk): 60% Thief, 40% Wolf; daytime: mostly Wolf/Thief
+                    bool thiefWindow = DayNightCycleManager.Instance != null && DayNightCycleManager.Instance.IsThiefWindow;
+                    string chosenType;
+                    if (isNight)
+                        chosenType = Random.value < 0.72f ? "wolf" : "thief";
+                    else if (thiefWindow)
+                        chosenType = Random.value < 0.60f ? "thief" : "wolf";
+                    else
+                        chosenType = Random.value < 0.55f ? "wolf" : "thief";
+
+                    TriggerDangerEvent(chosenType);
                 }
                 return;
             }
 
+            if (ActiveConfig != null && ActiveConfig.type == "thief")
+            {
+                TickActiveThief();
+            }
+            else
+            {
+                TickActiveWolf();
+            }
+        }
+
+        private void TickActiveWolf()
+        {
             if (ActiveWolf == null)
             {
                 EndDangerEvent();
@@ -77,35 +120,64 @@ namespace HorseFarm.Events
             }
 
             ActiveWolf.TickWolf(Time.deltaTime);
-            DistanceToBarn = Vector3.Distance(
+            DistanceToTarget = Vector3.Distance(
                 new Vector3(ActiveWolf.transform.position.x, 0f, ActiveWolf.transform.position.z),
                 new Vector3(barnTargetPosition.x, 0f, barnTargetPosition.z)
             );
 
             string eventName = DataManager.Instance != null ? DataManager.Instance.Tr(ActiveConfig.nameKey) : "Kurt";
-            GameEvents.RaiseDangerEventUpdate(true, eventName, DistanceToBarn, CurrentScreams, ActiveConfig.requiredScreams);
+            GameEvents.RaiseDangerEventUpdate(true, "wolf", eventName, DistanceToTarget, CurrentScreams, ActiveConfig.requiredScreams);
 
-            if (DistanceToBarn <= ActiveConfig.barnReachDistance)
+            if (DistanceToTarget <= ActiveConfig.barnReachDistance)
             {
                 HandleWolfReachedBarn();
             }
         }
 
-        public void TriggerDangerEvent(string eventId = null)
+        private void TickActiveThief()
+        {
+            if (ActiveThief == null)
+            {
+                EndDangerEvent();
+                return;
+            }
+
+            ActiveThief.TickThief(Time.deltaTime);
+            Vector3 refPos = ActiveThief.State == ThiefState.StealingHorse
+                ? ActiveThief.EscapePosition
+                : (ActiveThief.TargetHorse != null ? ActiveThief.TargetHorse.transform.position : barnTargetPosition);
+
+            DistanceToTarget = Vector3.Distance(
+                new Vector3(ActiveThief.transform.position.x, 0f, ActiveThief.transform.position.z),
+                new Vector3(refPos.x, 0f, refPos.z)
+            );
+
+            string eventName = DataManager.Instance != null ? DataManager.Instance.Tr(ActiveConfig.nameKey) : "At Hırsızı";
+            GameEvents.RaiseDangerEventUpdate(true, "thief", eventName, DistanceToTarget, CurrentScreams, ActiveConfig.requiredScreams);
+
+            if (ActiveThief.HasEscapedWithHorse)
+            {
+                HandleThiefEscaped();
+            }
+        }
+
+        public void TriggerDangerEvent(string forcedType = null)
         {
             if (IsEventActive) return;
 
             var events = DataManager.Instance?.Events?.events;
             if (events == null || events.Count == 0) return;
 
-            ActiveConfig = events[Random.Range(0, events.Count)];
-            if (!string.IsNullOrEmpty(eventId))
+            ActiveConfig = null;
+            if (!string.IsNullOrEmpty(forcedType))
             {
                 foreach (var e in events)
                 {
-                    if (e.id == eventId) { ActiveConfig = e; break; }
+                    if (e.type == forcedType) { ActiveConfig = e; break; }
                 }
             }
+            if (ActiveConfig == null)
+                ActiveConfig = events[Random.Range(0, events.Count)];
 
             IsEventActive = true;
             CurrentScreams = 0;
@@ -116,70 +188,123 @@ namespace HorseFarm.Events
             Vector3 spawnPos = barnTargetPosition + spawnDir * dist;
             spawnPos.y = 0f;
 
-            GameObject wolfObj;
-            if (wolfPrefab != null)
+            if (ActiveConfig.type == "thief")
             {
-                wolfObj = Instantiate(wolfPrefab, spawnPos, Quaternion.identity);
+                SpawnThief(spawnPos);
             }
             else
             {
-                wolfObj = GameObject.CreatePrimitive(PrimitiveType.Capsule);
-                wolfObj.transform.position = spawnPos;
+                SpawnWolf(spawnPos);
             }
-            wolfObj.name = "DangerWolf_" + ActiveConfig.id;
-
-            ActiveWolf = wolfObj.GetComponent<WolfController>();
-            if (ActiveWolf == null)
-                ActiveWolf = wolfObj.AddComponent<WolfController>();
-
-            ActiveWolf.Setup(barnTargetPosition, ActiveConfig.moveSpeed);
-            DistanceToBarn = Vector3.Distance(spawnPos, barnTargetPosition);
 
             AudioManager.Instance?.SetDangerMusicState(true);
             AudioManager.Instance?.PlayAlarm();
-            AudioManager.Instance?.PlayWolfHowl();
+            if (ActiveConfig.type == "wolf")
+                AudioManager.Instance?.PlayWolfHowl();
             RegionEnvironmentController.Instance?.SetDangerLighting(true);
 
             string warning = DataManager.Instance != null ? DataManager.Instance.Tr(ActiveConfig.warningKey) : "Tehlike!";
             GameEvents.RaiseNotification(warning);
-            string eventName = DataManager.Instance != null ? DataManager.Instance.Tr(ActiveConfig.nameKey) : "Kurt";
-            GameEvents.RaiseDangerEventUpdate(true, eventName, DistanceToBarn, CurrentScreams, ActiveConfig.requiredScreams);
+            string eventName = DataManager.Instance != null ? DataManager.Instance.Tr(ActiveConfig.nameKey) : "Tehlike";
+            GameEvents.RaiseDangerEventUpdate(true, ActiveConfig.type, eventName, DistanceToTarget, CurrentScreams, ActiveConfig.requiredScreams);
+        }
+
+        private void SpawnWolf(Vector3 spawnPos)
+        {
+            GameObject wolfObj = wolfPrefab != null
+                ? Instantiate(wolfPrefab, spawnPos, Quaternion.identity)
+                : GameObject.CreatePrimitive(PrimitiveType.Capsule);
+            wolfObj.transform.position = spawnPos;
+            wolfObj.name = "DangerWolf_" + ActiveConfig.id;
+
+            ActiveWolf = wolfObj.GetComponent<WolfController>() ?? wolfObj.AddComponent<WolfController>();
+            ActiveWolf.Setup(barnTargetPosition, ActiveConfig.moveSpeed);
+            DistanceToTarget = Vector3.Distance(spawnPos, barnTargetPosition);
+        }
+
+        private void SpawnThief(Vector3 spawnPos)
+        {
+            HorseController targetHorse = PickTargetHorseForThief();
+            if (targetHorse == null)
+            {
+                // Fallback to wolf if no horses are available
+                ActiveConfig = DataManager.Instance.Events.events[0];
+                SpawnWolf(spawnPos);
+                return;
+            }
+
+            GameObject thiefObj = thiefPrefab != null
+                ? Instantiate(thiefPrefab, spawnPos, Quaternion.identity)
+                : GameObject.CreatePrimitive(PrimitiveType.Capsule);
+            thiefObj.transform.position = spawnPos;
+            thiefObj.name = "DangerThief";
+
+            ActiveThief = thiefObj.GetComponent<ThiefController>() ?? thiefObj.AddComponent<ThiefController>();
+            Vector3 escapePos = spawnPos + (spawnPos - barnTargetPosition).normalized * 12f;
+            escapePos.y = 0f;
+            ActiveThief.Setup(targetHorse, escapePos, ActiveConfig.moveSpeed);
+            DistanceToTarget = Vector3.Distance(spawnPos, targetHorse.transform.position);
+        }
+
+        private HorseController PickTargetHorseForThief()
+        {
+            if (GameManager.Instance == null || GameManager.Instance.SpawnedHorses.Count == 0)
+                return null;
+
+            HorseController best = null;
+            for (int i = 0; i < GameManager.Instance.SpawnedHorses.Count; i++)
+            {
+                var h = GameManager.Instance.SpawnedHorses[i];
+                if (h == null || h.Data == null || h.IsRidden) continue;
+                if (best == null || h.Data.rarity > best.Data.rarity)
+                    best = h;
+            }
+            return best;
         }
 
         private void HandlePlayerScream()
         {
-            if (!IsEventActive || ActiveWolf == null || PlayerController.Instance == null)
+            if (!IsEventActive || PlayerController.Instance == null)
                 return;
+
+            Transform threatTr = ActiveWolf != null ? ActiveWolf.transform : (ActiveThief != null ? ActiveThief.transform : null);
+            if (threatTr == null) return;
 
             var pCfg = DataManager.Instance?.Balance?.player ?? new PlayerBalanceConfig();
             Vector3 pPos = PlayerController.Instance.transform.position;
-            Vector3 wPos = ActiveWolf.transform.position;
-            Vector3 toWolf = wPos - pPos;
-            toWolf.y = 0f;
+            Vector3 tPos = threatTr.position;
+            Vector3 toThreat = tPos - pPos;
+            toThreat.y = 0f;
 
-            float dist = toWolf.magnitude;
+            float dist = toThreat.magnitude;
             Vector3 pForward = PlayerController.Instance.transform.forward;
             pForward.y = 0f;
+            float angle = Vector3.Angle(pForward.normalized, toThreat.normalized);
 
-            float angle = Vector3.Angle(pForward.normalized, toWolf.normalized);
-
-            // GDD 5.5: "Oyuncunun kurda bakması ve 15 birim içinde olması gerekir. Bağırma 3 kez üst üste yapılırsa kurt kaçar."
             if (dist <= pCfg.screamRange && angle <= pCfg.screamAngleDeg)
             {
                 CurrentScreams++;
-                ActiveWolf.TriggerFlinch();
-                AudioManager.Instance?.PlayWolfHowl();
+                if (ActiveWolf != null)
+                {
+                    ActiveWolf.TriggerFlinch();
+                    AudioManager.Instance?.PlayWolfHowl();
+                }
+                else if (ActiveThief != null)
+                {
+                    ActiveThief.TriggerFlinch();
+                    AudioManager.Instance?.PlayAlarm();
+                }
 
                 if (CurrentScreams >= ActiveConfig.requiredScreams)
                 {
-                    HandleWolfRepelled();
+                    HandleThreatRepelled();
                 }
                 else
                 {
                     string msg = DataManager.Instance.Tr("notify_scream_hit", CurrentScreams, ActiveConfig.requiredScreams);
                     GameEvents.RaiseNotification(msg);
                     string eventName = DataManager.Instance.Tr(ActiveConfig.nameKey);
-                    GameEvents.RaiseDangerEventUpdate(true, eventName, DistanceToBarn, CurrentScreams, ActiveConfig.requiredScreams);
+                    GameEvents.RaiseDangerEventUpdate(true, ActiveConfig.type, eventName, DistanceToTarget, CurrentScreams, ActiveConfig.requiredScreams);
                 }
             }
             else
@@ -188,10 +313,11 @@ namespace HorseFarm.Events
             }
         }
 
-        private void HandleWolfRepelled()
+        private void HandleThreatRepelled()
         {
             int xpGain = ActiveConfig.xpReward;
             int goldBonus = Random.Range(ActiveConfig.goldRewardMin, ActiveConfig.goldRewardMax + 1);
+            bool isThief = ActiveConfig.type == "thief";
 
             if (GameManager.Instance != null)
             {
@@ -205,8 +331,14 @@ namespace HorseFarm.Events
                 Vector3 away = (ActiveWolf.transform.position - barnTargetPosition).normalized * 60f;
                 ActiveWolf.SetFleeing(ActiveWolf.transform.position + away);
             }
+            if (ActiveThief != null)
+            {
+                Vector3 away = (ActiveThief.transform.position - barnTargetPosition).normalized * 60f;
+                ActiveThief.SetFleeing(ActiveThief.transform.position + away);
+            }
 
-            GameEvents.RaiseNotification(DataManager.Instance.Tr("notify_wolf_repelled", xpGain, goldBonus));
+            string key = isThief ? "notify_thief_repelled" : "notify_wolf_repelled";
+            GameEvents.RaiseNotification(DataManager.Instance.Tr(key, xpGain, goldBonus));
             EndDangerEvent();
         }
 
@@ -224,13 +356,29 @@ namespace HorseFarm.Events
             EndDangerEvent();
         }
 
+        private void HandleThiefEscaped()
+        {
+            HorseData victim = ActiveThief != null && ActiveThief.TargetHorse != null ? ActiveThief.TargetHorse.Data : null;
+            if (GameManager.Instance != null)
+            {
+                GameManager.Instance.ApplyThiefFailurePenalty(victim, ActiveConfig.trustPenalty, ActiveConfig.panicDurationSec);
+            }
+
+            if (ActiveThief != null)
+            {
+                Destroy(ActiveThief.gameObject);
+            }
+            EndDangerEvent();
+        }
+
         private void EndDangerEvent()
         {
             IsEventActive = false;
             ActiveWolf = null;
+            ActiveThief = null;
             AudioManager.Instance?.SetDangerMusicState(false);
             RegionEnvironmentController.Instance?.SetDangerLighting(false);
-            GameEvents.RaiseDangerEventUpdate(false, string.Empty, 0f, 0, 3);
+            GameEvents.RaiseDangerEventUpdate(false, string.Empty, string.Empty, 0f, 0, 3);
             ScheduleNextEvent(true);
         }
     }

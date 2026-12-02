@@ -11,7 +11,10 @@ namespace HorseFarm.Horse
         Follow,
         Interact,
         Flee,
-        Panic
+        Panic,
+        Led,
+        Ridden,
+        Stolen
     }
 
     public class HorseController : MonoBehaviour
@@ -20,12 +23,22 @@ namespace HorseFarm.Horse
         public HorseAIState CurrentState = HorseAIState.Wander;
 
         public Vector3 PastureCenter = new Vector3(0f, 0f, 2f);
-        public Vector2 PastureExtents = new Vector2(11.5f, 7.5f);
+        public Vector2 PastureExtents = new Vector2(11.5f, 7.2f);
+
+        public bool IsRidden { get; private set; }
+        public bool IsLed => _leaderTransform != null;
+        public bool IsBeingStolen => _thiefTransform != null;
 
         private Animator _animator;
         private Transform _rootMotionBone;
+        private Transform _seatAnchor;
+        private Transform _headAnchor;
         private Collider _myCollider;
         private bool _ignoredPlayerCollision;
+
+        private Transform _leaderTransform;
+        private Transform _thiefTransform;
+
         private Vector3 _targetPosition;
         private float _stateTimer;
         private bool _isGrazing;
@@ -34,11 +47,17 @@ namespace HorseFarm.Horse
         private float _interactTimer;
         private float _lastInteractionRealtime;
 
+        // Riding physics
+        private float _rideVerticalVelocity;
+        private bool _rideGrounded = true;
+        private float _rideTrustTimer;
+        private float _leadTrustTimer;
+        private float _hoofstepTimer;
+
         private static readonly int HashSpeed = Animator.StringToHash("Speed");
         private static readonly int HashIsGrazing = Animator.StringToHash("IsGrazing");
         private static readonly int HashRearUp = Animator.StringToHash("RearUp");
 
-        // Exact duration of 1x play-through of GrazeEnter (1.633s) + GrazeMotion (3.333s) slowed down by 10% (speed = 0.9x)
         private const float SingleGrazeTotalDuration = (1.6333f + 3.3333f) / 0.9f;
 
         private void Awake()
@@ -47,21 +66,20 @@ namespace HorseFarm.Horse
             if (_animator != null)
             {
                 _animator.applyRootMotion = false;
+                _animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
             }
             _myCollider = GetComponent<Collider>();
-            CacheRootMotionBone();
+            CacheRigAnchors();
         }
 
-        private void CacheRootMotionBone()
+        private void CacheRigAnchors()
         {
             Transform[] all = GetComponentsInChildren<Transform>(true);
             foreach (Transform t in all)
             {
-                if (t.name == "Root_Motion")
-                {
-                    _rootMotionBone = t;
-                    break;
-                }
+                if (t.name == "Root_Motion") _rootMotionBone = t;
+                else if (t.name == "Chest_Pull" || t.name == "Spine_Middle") _seatAnchor = t;
+                else if (t.name == "Head") _headAnchor = t;
             }
         }
 
@@ -75,7 +93,6 @@ namespace HorseFarm.Horse
 
         private void LateUpdate()
         {
-            // Lock child Root_Motion bone to local origin so _RM animation clips never slide the mesh away and snap back
             if (_rootMotionBone != null)
             {
                 _rootMotionBone.localPosition = Vector3.zero;
@@ -88,10 +105,172 @@ namespace HorseFarm.Horse
             PastureCenter = pastureCenter;
             PastureExtents = new Vector2(Mathf.Min(pastureExtents.x, 11.5f), Mathf.Min(pastureExtents.y, 7.2f));
             _lastInteractionRealtime = Time.time;
-            CacheRootMotionBone();
+            CacheRigAnchors();
             EnsureIgnorePlayerCollision();
             PickNewWanderTarget();
             _stateTimer = Random.Range(5f, 9f);
+        }
+
+        public Vector3 GetRideSeatWorldPosition()
+        {
+            // Seated position squarely on the horse's back
+            return transform.position + Vector3.up * 1.48f - transform.forward * 0.05f;
+        }
+
+        public Vector3 GetHeadLeadWorldPosition()
+        {
+            if (_headAnchor != null)
+                return _headAnchor.position;
+            return transform.position + Vector3.up * 1.45f + transform.forward * 0.95f;
+        }
+
+        public void SetRidden(bool ridden)
+        {
+            IsRidden = ridden;
+            if (ridden)
+            {
+                _leaderTransform = null;
+                _thiefTransform = null;
+                _isGrazing = false;
+                _interactTimer = 0f;
+                _rideTrustTimer = 0f;
+                CurrentState = HorseAIState.Ridden;
+                _lastInteractionRealtime = Time.time;
+            }
+            else
+            {
+                CurrentState = HorseAIState.Wander;
+                Vector3 p = transform.position;
+                p.y = 0f;
+                transform.position = p;
+                _rideVerticalVelocity = 0f;
+                _rideGrounded = true;
+                UpdateAnimator(0f, false);
+            }
+        }
+
+        public void SetLedBy(Transform leader)
+        {
+            _leaderTransform = leader;
+            _leadTrustTimer = 0f;
+            if (leader != null)
+            {
+                _isGrazing = false;
+                _interactTimer = 0f;
+                CurrentState = HorseAIState.Led;
+                _lastInteractionRealtime = Time.time;
+            }
+            else if (!IsRidden && !IsBeingStolen)
+            {
+                CurrentState = HorseAIState.Wander;
+            }
+        }
+
+        public void SetStolenBy(Transform thief)
+        {
+            _thiefTransform = thief;
+            if (thief != null)
+            {
+                _leaderTransform = null;
+                _isGrazing = false;
+                _interactTimer = 0f;
+                CurrentState = HorseAIState.Stolen;
+            }
+            else if (!IsRidden && !IsLed)
+            {
+                CurrentState = HorseAIState.Wander;
+            }
+        }
+
+        public void DriveWhileRidden(Vector3 moveDir, bool isSprint, bool jumpPressed, float deltaTime)
+        {
+            if (Data == null) return;
+            CurrentState = HorseAIState.Ridden;
+            _lastInteractionRealtime = Time.time;
+
+            float sickMult = Data.isSick ? 0.6f : 1.0f;
+            float speedBonus = 1f + (Data.genes.speed - 10) * 0.025f;
+            float walkSpd = 4.6f * speedBonus * sickMult;
+            float gallopSpd = 9.4f * speedBonus * sickMult;
+            float targetSpeed = isSprint ? gallopSpd : walkSpd;
+
+            if (moveDir.sqrMagnitude > 0.02f)
+            {
+                Vector3 dir = moveDir.normalized;
+                Quaternion targetRot = Quaternion.LookRotation(dir);
+                transform.rotation = Quaternion.Slerp(transform.rotation, targetRot, deltaTime * 7.5f);
+
+                Vector3 step = dir * (targetSpeed * deltaTime);
+                Vector3 nextPos = transform.position + step;
+                nextPos.x = Mathf.Clamp(nextPos.x, -58f, 58f);
+                nextPos.z = Mathf.Clamp(nextPos.z, -58f, 58f);
+
+                if (!IsDirectionBlocked(transform.position, dir, 1.35f))
+                {
+                    transform.position = new Vector3(nextPos.x, transform.position.y, nextPos.z);
+                }
+
+                UpdateAnimator(isSprint ? 3.0f : 1.75f, false);
+
+                // Hoofsteps
+                _hoofstepTimer -= deltaTime;
+                if (_rideGrounded && _hoofstepTimer <= 0f)
+                {
+                    AudioManager.Instance?.PlayFootstep();
+                    _hoofstepTimer = isSprint ? 0.22f : 0.36f;
+                }
+
+                // Riding together builds trust over time!
+                _rideTrustTimer += deltaTime;
+                if (_rideTrustTimer >= 5.0f)
+                {
+                    _rideTrustTimer = 0f;
+                    GainBondTrust(2f, "♥ +2 Sevgi (Binicilik)");
+                }
+            }
+            else
+            {
+                UpdateAnimator(0f, false);
+            }
+
+            // Horse Jump
+            if (_rideGrounded)
+            {
+                if (jumpPressed)
+                {
+                    _rideVerticalVelocity = 7.2f;
+                    _rideGrounded = false;
+                    AudioManager.Instance?.PlaySnort();
+                }
+            }
+            else
+            {
+                _rideVerticalVelocity -= 18f * deltaTime;
+                Vector3 pos = transform.position;
+                pos.y += _rideVerticalVelocity * deltaTime;
+                if (pos.y <= 0f)
+                {
+                    pos.y = 0f;
+                    _rideVerticalVelocity = 0f;
+                    _rideGrounded = true;
+                }
+                transform.position = pos;
+            }
+        }
+
+        private void GainBondTrust(float amount, string feedbackLabel)
+        {
+            if (Data == null || DataManager.Instance == null) return;
+            float prev = Data.trust;
+            var rarityCfg = DataManager.Instance.GetRaritySetting(Data.rarity);
+            Data.trust = Mathf.Clamp(Data.trust + amount * rarityCfg.trustMultiplier, 0f, 100f);
+            if (Data.trust > prev + 0.1f)
+            {
+                AudioManager.Instance?.PlayNeigh();
+                GameEvents.RaiseWorldFeedback(transform.position + Vector3.up * 2.4f, feedbackLabel, new Color(1f, 0.45f, 0.65f));
+                GameEvents.RaiseHorsesChanged();
+                HorseFarm.Economy.QuestSystem.RecordAction(GameManager.Instance.State, DataManager.Instance, "trust", 0);
+            }
         }
 
         private void EnsureIgnorePlayerCollision()
@@ -120,9 +299,51 @@ namespace HorseFarm.Horse
                     : needsCfg.trustLossHighNeedsPerMin;
                 Data.trust = Mathf.Clamp(Data.trust - lossRate * dtMin, 0f, 100f);
             }
-            else if (Time.time - _lastInteractionRealtime > 45f)
+            else if (Time.time - _lastInteractionRealtime > 45f && !IsRidden && !IsLed)
             {
                 Data.trust = Mathf.Clamp(Data.trust - needsCfg.trustLossNoInteractionPerMin * dtMin, 0f, 100f);
+            }
+
+            // Sickness trust drain & periodic sickness roll
+            if (Data.isSick)
+            {
+                Data.trust = Mathf.Clamp(Data.trust - 2.5f * dtMin, 0f, 100f);
+            }
+            else
+            {
+                Data.sickCheckTimer -= deltaTime;
+                if (Data.sickCheckTimer <= 0f)
+                {
+                    Data.sickCheckTimer = Random.Range(70f, 120f);
+                    float chance = 0.08f;
+                    if (Data.hunger >= needsCfg.criticalThreshold || Data.thirst >= needsCfg.criticalThreshold)
+                        chance += 0.22f;
+                    if (GameManager.Instance != null && GameManager.Instance.ActiveManurePiles.Count >= 2)
+                        chance += 0.18f;
+
+                    if (Random.value < chance)
+                    {
+                        Data.isSick = true;
+                        AudioManager.Instance?.PlaySnort();
+                        if (DataManager.Instance != null)
+                        {
+                            GameEvents.RaiseNotification(DataManager.Instance.Tr("notify_horse_got_sick", Data.name));
+                            GameEvents.RaiseWorldFeedback(transform.position + Vector3.up * 2.4f, "✚ HASTALANDI!", new Color(0.75f, 0.3f, 0.95f));
+                        }
+                        GameEvents.RaiseHorsesChanged();
+                    }
+                }
+            }
+
+            // Post-feeding manure drop countdown
+            if (Data.hasPendingManure && !IsRidden)
+            {
+                Data.pendingManureTimer -= deltaTime;
+                if (Data.pendingManureTimer <= 0f)
+                {
+                    Data.hasPendingManure = false;
+                    GameManager.Instance?.SpawnManureBehindHorse(this);
+                }
             }
 
             if (Data.isPanicking)
@@ -145,7 +366,74 @@ namespace HorseFarm.Horse
             if (Data == null) return;
             EnsureIgnorePlayerCollision();
 
+            // When ridden, PlayerController drives the horse directly via DriveWhileRidden
+            if (IsRidden)
+            {
+                CurrentState = HorseAIState.Ridden;
+                return;
+            }
+
+            // When being stolen by a Thief
+            if (_thiefTransform != null)
+            {
+                CurrentState = HorseAIState.Stolen;
+                Vector3 behindThief = _thiefTransform.position - _thiefTransform.forward * 2.1f;
+                behindThief.y = transform.position.y;
+                float d = Vector3.Distance(transform.position, behindThief);
+                if (d > 0.35f)
+                {
+                    Vector3 dir = (behindThief - transform.position);
+                    dir.y = 0f;
+                    if (dir.sqrMagnitude > 0.01f)
+                        transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(dir.normalized), deltaTime * 6f);
+                    transform.position = Vector3.MoveTowards(transform.position, behindThief, 3.2f * deltaTime);
+                    UpdateAnimator(1.6f, false);
+                }
+                else
+                {
+                    UpdateAnimator(0f, false);
+                }
+                return;
+            }
+
+            // When being led on a walk by the player ("At Gezdirme")
+            if (_leaderTransform != null)
+            {
+                CurrentState = HorseAIState.Led;
+                _lastInteractionRealtime = Time.time;
+                Vector3 leadTarget = _leaderTransform.position - _leaderTransform.forward * 2.3f + _leaderTransform.right * 0.65f;
+                leadTarget.y = transform.position.y;
+                float dist = Vector3.Distance(transform.position, leadTarget);
+
+                if (dist > 0.65f)
+                {
+                    float spd = (dist > 5.0f ? 5.2f : (dist > 2.2f ? 3.6f : 2.3f)) * (Data.isSick ? 0.65f : 1f);
+                    Vector3 dir = (leadTarget - transform.position);
+                    dir.y = 0f;
+                    if (dir.sqrMagnitude > 0.01f)
+                        transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(dir.normalized), deltaTime * 6f);
+                    transform.position = Vector3.MoveTowards(transform.position, leadTarget, spd * deltaTime);
+                    UpdateAnimator(spd > 4.2f ? 2.1f : 1.1f, false);
+
+                    // Walking the horse increases its love/trust every 4.5 seconds!
+                    _leadTrustTimer += deltaTime;
+                    if (_leadTrustTimer >= 4.5f)
+                    {
+                        _leadTrustTimer = 0f;
+                        GainBondTrust(2.5f, "♥ +2 Sevgi (Gezdirme)");
+                        if (DataManager.Instance != null)
+                            GameEvents.RaiseNotification(DataManager.Instance.Tr("notify_lead_trust_gain", Data.name));
+                    }
+                }
+                else
+                {
+                    UpdateAnimator(0f, false);
+                }
+                return;
+            }
+
             var aiCfg = DataManager.Instance?.Balance?.ai ?? new AIBalanceConfig();
+            float sickSpeedMult = Data.isSick ? 0.55f : 1.0f;
 
             // Priority Order (GDD 5.4): Interact > Panic > Flee > Follow > Wander
             if (_interactTimer > 0f)
@@ -176,7 +464,7 @@ namespace HorseFarm.Horse
                     PickNewWanderTarget();
                     _stateTimer = Random.Range(2.0f, 3.8f);
                 }
-                if (!MoveTowardsTargetSafe(_targetPosition, 5.5f, deltaTime, playerTransform))
+                if (!MoveTowardsTargetSafe(_targetPosition, 5.5f * sickSpeedMult, deltaTime, playerTransform))
                 {
                     PickNewWanderTarget();
                 }
@@ -197,7 +485,7 @@ namespace HorseFarm.Horse
                 awayDir.y = 0f;
                 if (awayDir.sqrMagnitude < 0.01f) awayDir = transform.forward;
                 Vector3 fleeTarget = ClampToPasture(transform.position + awayDir.normalized * 7f);
-                MoveTowardsTargetSafe(fleeTarget, 4.5f, deltaTime, playerTransform);
+                MoveTowardsTargetSafe(fleeTarget, 4.5f * sickSpeedMult, deltaTime, playerTransform);
                 UpdateAnimator(2.5f, false);
                 return;
             }
@@ -214,7 +502,7 @@ namespace HorseFarm.Horse
                     if (toHorse.sqrMagnitude < 0.01f) toHorse = -playerTransform.forward;
                     Vector3 followPoint = playerTransform.position + toHorse.normalized * (stopDist - 0.2f);
                     followPoint.y = 0f;
-                    float spd = distToPlayer > 6.5f ? 4.0f : 2.2f;
+                    float spd = (distToPlayer > 6.5f ? 4.0f : 2.2f) * sickSpeedMult;
                     MoveTowardsTargetSafe(followPoint, spd, deltaTime, playerTransform);
                     UpdateAnimator(distToPlayer > 6.5f ? 2f : 1f, false);
                 }
@@ -238,7 +526,6 @@ namespace HorseFarm.Horse
             {
                 _grazeDurationTimer -= deltaTime;
 
-                // Stop grazing immediately when the single-play grazing animation finishes
                 bool animFinished = _grazeDurationTimer <= 0f;
                 if (_animator != null && _animator.runtimeAnimatorController != null)
                 {
@@ -273,14 +560,13 @@ namespace HorseFarm.Horse
                 float dist = Vector3.Distance(transform.position, _targetPosition);
                 if (dist < 1.25f || _stateTimer <= 0f)
                 {
-                    // Start a single non-looping graze animation (10% slowed down)
                     _isGrazing = true;
                     _grazeDurationTimer = SingleGrazeTotalDuration;
                     UpdateAnimator(0f, true);
                 }
                 else
                 {
-                    if (!MoveTowardsTargetSafe(_targetPosition, 1.75f, deltaTime, playerTransform))
+                    if (!MoveTowardsTargetSafe(_targetPosition, 1.75f * sickSpeedMult, deltaTime, playerTransform))
                     {
                         PickNewWanderTarget();
                         _stateTimer = Random.Range(5f, 8f);
@@ -293,7 +579,7 @@ namespace HorseFarm.Horse
             }
         }
 
-        public void TriggerInteractReaction(bool rearUp = false)
+        public void TriggerInteractReaction(bool rearUp = false, string feedbackText = null, Color? feedbackColor = null)
         {
             _lastInteractionRealtime = Time.time;
             _interactTimer = 2.0f;
@@ -304,6 +590,9 @@ namespace HorseFarm.Horse
                 _animator.SetTrigger(HashRearUp);
             }
             AudioManager.Instance?.PlayNeigh();
+            string label = string.IsNullOrEmpty(feedbackText) ? "♪ Kişneme!" : feedbackText;
+            Color col = feedbackColor ?? new Color(1f, 0.88f, 0.35f);
+            GameEvents.RaiseWorldFeedback(transform.position + Vector3.up * 2.4f, label, col);
         }
 
         public void TriggerPanic(float durationSec)
@@ -318,6 +607,7 @@ namespace HorseFarm.Horse
                 _animator.SetTrigger(HashRearUp);
             }
             AudioManager.Instance?.PlayNeigh();
+            GameEvents.RaiseWorldFeedback(transform.position + Vector3.up * 2.4f, "⚠ PANİK!", new Color(1f, 0.3f, 0.25f));
         }
 
         private bool MoveTowardsTargetSafe(Vector3 target, float speed, float deltaTime, Transform playerTransform)
@@ -418,6 +708,7 @@ namespace HorseFarm.Horse
             if (col == null) return false;
             if (col == _myCollider || col.transform.IsChildOf(transform)) return false;
             if (col.gameObject.name == "FarmGround") return false;
+            if (col.GetComponent<HorseFarm.World.ManurePile>() != null) return false;
             if (PlayerController.Instance != null && col.transform.IsChildOf(PlayerController.Instance.transform)) return false;
             return true;
         }
@@ -448,7 +739,7 @@ namespace HorseFarm.Horse
         private void UpdateAnimator(float speedParam, bool grazing)
         {
             if (_animator == null || _animator.runtimeAnimatorController == null) return;
-            _animator.speed = grazing ? 0.9f : 1.0f;
+            _animator.speed = grazing ? 0.9f : (Data != null && Data.isSick ? 0.72f : 1.0f);
             _animator.SetFloat(HashSpeed, speedParam);
             _animator.SetBool(HashIsGrazing, grazing);
         }
@@ -461,6 +752,9 @@ namespace HorseFarm.Horse
                 case HorseAIState.Interact: return "horse_state_interact";
                 case HorseAIState.Flee: return "horse_state_flee";
                 case HorseAIState.Panic: return "horse_state_panic";
+                case HorseAIState.Led: return "horse_state_led";
+                case HorseAIState.Ridden: return "horse_state_ridden";
+                case HorseAIState.Stolen: return "horse_state_stolen";
                 default: return "horse_state_wander";
             }
         }

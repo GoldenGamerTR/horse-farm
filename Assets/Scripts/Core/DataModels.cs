@@ -288,6 +288,10 @@ namespace HorseFarm.Core
         public bool isPanicking = false;
         public float panicRemainingSec = 0f;
         public float lastGroomTime = -999f;
+        public bool isSick = false;
+        public float sickCheckTimer = 75f;
+        public bool hasPendingManure = false;
+        public float pendingManureTimer = 0f;
     }
 
     [Serializable]
@@ -326,6 +330,7 @@ namespace HorseFarm.Core
         public int level = 1;
         public int xp = 0;
         public string currentRegionId = "region_starter_farm";
+        public float dayTimeNormalized = 0.375f; // 09:00 AM start
         public InventoryData inventory = new InventoryData();
         public int horseCapacity = 2;
         public List<HorseData> horses = new List<HorseData>();

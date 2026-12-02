@@ -24,11 +24,15 @@ namespace HorseFarm.Core
         public PlayerState State = new PlayerState();
         public List<HorseCoatPrefabEntry> horseCoatPrefabs = new List<HorseCoatPrefabEntry>();
         public RuntimeAnimatorController horseAnimatorController;
-        public Vector3 pastureCenter = new Vector3(0f, 0f, 3f);
-        public Vector2 pastureExtents = new Vector2(13f, 11f);
+        public GameObject manurePrefab;
+
+        public Vector3 pastureCenter = new Vector3(0f, 0f, 2f);
+        public Vector2 pastureExtents = new Vector2(11.5f, 7.2f);
 
         public readonly List<HorseController> SpawnedHorses = new List<HorseController>();
         public readonly List<InteractableStation> Stations = new List<InteractableStation>();
+        public readonly List<FruitTreeInteractable> FruitTrees = new List<FruitTreeInteractable>();
+        public readonly List<ManurePile> ActiveManurePiles = new List<ManurePile>();
 
         public bool IsAnyModalOpen { get; set; }
 
@@ -52,6 +56,9 @@ namespace HorseFarm.Core
 
             Stations.Clear();
             Stations.AddRange(FindObjectsByType<InteractableStation>(FindObjectsSortMode.None));
+
+            FruitTrees.Clear();
+            FruitTrees.AddRange(FindObjectsByType<FruitTreeInteractable>(FindObjectsSortMode.None));
 
             PlayerState loaded = SaveManager.Load();
             if (loaded != null)
@@ -85,11 +92,8 @@ namespace HorseFarm.Core
             Transform playerTr = PlayerController.Instance != null ? PlayerController.Instance.transform : null;
             bool playerRunning = PlayerController.Instance != null && PlayerController.Instance.IsRunning;
             bool dangerActive = DangerEventManager.Instance != null && DangerEventManager.Instance.IsEventActive;
-            Vector3 dangerPos = (dangerActive && DangerEventManager.Instance.ActiveWolf != null)
-                ? DangerEventManager.Instance.ActiveWolf.transform.position
-                : Vector3.zero;
+            Vector3 dangerPos = dangerActive ? DangerEventManager.Instance.ActiveThreatWorldPosition : Vector3.zero;
 
-            // GDD 5.4 & 10: Update at most 20 active AI horses
             int count = Mathf.Min(SpawnedHorses.Count, maxAI);
             for (int i = 0; i < count; i++)
             {
@@ -118,6 +122,7 @@ namespace HorseFarm.Core
                 level = startCfg.level,
                 xp = 0,
                 currentRegionId = startCfg.startingRegionId,
+                dayTimeNormalized = 0.375f,
                 horseCapacity = startCfg.horseCapacity,
                 inventory = new InventoryData { slots = startCfg.inventorySlots },
                 upgrades = new UpgradesData { barn = 0, storage = 0 }
@@ -131,7 +136,6 @@ namespace HorseFarm.Core
                 InventorySystem.AddItem(State, item.itemId, item.count, DataManager.Instance.Balance.inventory.maxStackSize);
             }
 
-            // GDD 5.0: 2 Çiftlik Atı (1 dişi, 1 erkek), güven 30
             var farmBreed = DataManager.Instance?.GetBreed("breed_farm_horse");
             HorseData mare = EconomySystem.CreateNewHorse(farmBreed, "Papatya", "mare", startCfg.startingHorseTrust);
             HorseData stallion = EconomySystem.CreateNewHorse(farmBreed, "Rüzgar", "stallion", startCfg.startingHorseTrust);
@@ -140,25 +144,6 @@ namespace HorseFarm.Core
 
             QuestSystem.EnsureStarterQuestsActive(State, DataManager.Instance);
             SaveManager.Save(State);
-        }
-
-        public void ResetToNewGame()
-        {
-            SaveManager.DeleteSave();
-            for (int i = 0; i < SpawnedHorses.Count; i++)
-            {
-                if (SpawnedHorses[i] != null)
-                    Destroy(SpawnedHorses[i].gameObject);
-            }
-            SpawnedHorses.Clear();
-            InitializeNewGameState();
-            SpawnAllHorsesFromState();
-            RegionEnvironmentController.Instance?.ApplyRegionTheme(State.currentRegionId);
-            GameEvents.RaiseGoldChanged(State.gold);
-            GameEvents.RaiseXpOrLevelChanged(State.level, State.xp, EconomySystem.GetRequiredXpForLevel(State.level));
-            GameEvents.RaiseInventoryChanged();
-            GameEvents.RaiseHorsesChanged();
-            GameEvents.RaiseQuestsChanged();
         }
 
         private void SpawnAllHorsesFromState()
@@ -210,10 +195,7 @@ namespace HorseFarm.Core
                 bc.size = new Vector3(0.9f, 2.0f, 2.2f);
             }
 
-            HorseController ctrl = obj.GetComponent<HorseController>();
-            if (ctrl == null)
-                ctrl = obj.AddComponent<HorseController>();
-
+            HorseController ctrl = obj.GetComponent<HorseController>() ?? obj.AddComponent<HorseController>();
             ctrl.Initialize(hData, pastureCenter, pastureExtents);
             SpawnedHorses.Add(ctrl);
             return ctrl;
@@ -226,9 +208,7 @@ namespace HorseFarm.Core
                 if (horseCoatPrefabs[i].coatId == coatId && horseCoatPrefabs[i].prefab != null)
                     return horseCoatPrefabs[i].prefab;
             }
-            if (horseCoatPrefabs.Count > 0)
-                return horseCoatPrefabs[0].prefab;
-            return null;
+            return horseCoatPrefabs.Count > 0 ? horseCoatPrefabs[0].prefab : null;
         }
 
         public HorseController FindHorseController(string horseId)
@@ -241,27 +221,109 @@ namespace HorseFarm.Core
             return null;
         }
 
-        // --- Care Actions (GDD 5.3 & 5.6 & 5.7) ---
+        // --- Manure Spawning (after eating) ---
+        public void SpawnManureBehindHorse(HorseController horse)
+        {
+            if (horse == null) return;
+            Vector3 pos = horse.transform.position - horse.transform.forward * 1.25f;
+            pos.y = 0.02f;
 
-        public bool FeedHorse(HorseData horse)
+            GameObject obj;
+            if (manurePrefab != null)
+            {
+                obj = Instantiate(manurePrefab, pos, Quaternion.Euler(0f, UnityEngine.Random.Range(0f, 360f), 0f));
+                obj.transform.localScale = Vector3.one * 2.1f;
+            }
+            else
+            {
+                obj = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                obj.transform.position = pos + Vector3.up * 0.14f;
+                obj.transform.localScale = new Vector3(0.55f, 0.28f, 0.55f);
+                var rend = obj.GetComponent<Renderer>();
+                if (rend != null)
+                {
+                    Shader sh = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+                    Material mat = new Material(sh);
+                    Color brown = new Color(0.32f, 0.21f, 0.12f);
+                    mat.color = brown;
+                    if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", brown);
+                    rend.material = mat;
+                }
+            }
+            obj.name = "HorseManurePile";
+
+            if (obj.GetComponent<Collider>() == null)
+            {
+                SphereCollider sc = obj.AddComponent<SphereCollider>();
+                sc.radius = 0.35f;
+                sc.isTrigger = true;
+            }
+            else
+            {
+                var c = obj.GetComponent<Collider>();
+                c.isTrigger = true;
+            }
+
+            ManurePile pile = obj.GetComponent<ManurePile>() ?? obj.AddComponent<ManurePile>();
+            ActiveManurePiles.Add(pile);
+        }
+
+        // --- Care Actions: Multi-Feed, Apple Bonus, Water, Groom, Heal ---
+
+        public List<ItemConfig> GetAvailableFeedsInInventory()
+        {
+            List<ItemConfig> list = new List<ItemConfig>();
+            if (DataManager.Instance?.Items?.items == null) return list;
+
+            foreach (var item in DataManager.Instance.Items.items)
+            {
+                if (item.category == "feed" && InventorySystem.GetItemCount(State, item.id) > 0)
+                {
+                    list.Add(item);
+                }
+            }
+            // Sort highest hunger reduction first (so Taze Elma / Meyve / Sebze / Buğday appear clearly)
+            list.Sort((a, b) => b.hungerReduction.CompareTo(a.hungerReduction));
+            return list;
+        }
+
+        public bool FeedHorse(HorseData horse, string specificItemId = null)
         {
             if (horse == null || DataManager.Instance == null) return false;
-            var breed = DataManager.Instance.GetBreed(horse.breedId);
-            string requiredFeedId = breed != null && !string.IsNullOrEmpty(breed.requiredFeedId)
-                ? breed.requiredFeedId
-                : "item_basic_feed";
 
-            var itemCfg = DataManager.Instance.GetItem(requiredFeedId);
-            if (!InventorySystem.RemoveItem(State, requiredFeedId, 1))
+            var breed = DataManager.Instance.GetBreed(horse.breedId);
+            string favoriteFeedId = breed != null ? breed.requiredFeedId : "item_basic_feed";
+
+            string chosenFeedId = specificItemId;
+            if (string.IsNullOrEmpty(chosenFeedId))
             {
-                string feedName = itemCfg != null ? DataManager.Instance.Tr(itemCfg.nameKey) : requiredFeedId;
-                GameEvents.RaiseNotification(DataManager.Instance.Tr("notify_missing_feed", feedName));
+                // Auto-pick: prefer Apple if in inventory, else breed's favorite feed, else any feed in inventory!
+                if (InventorySystem.GetItemCount(State, "item_apple") > 0)
+                    chosenFeedId = "item_apple";
+                else if (!string.IsNullOrEmpty(favoriteFeedId) && InventorySystem.GetItemCount(State, favoriteFeedId) > 0)
+                    chosenFeedId = favoriteFeedId;
+                else
+                {
+                    var available = GetAvailableFeedsInInventory();
+                    if (available.Count > 0)
+                        chosenFeedId = available[0].id;
+                }
+            }
+
+            if (string.IsNullOrEmpty(chosenFeedId) || !InventorySystem.RemoveItem(State, chosenFeedId, 1))
+            {
+                GameEvents.RaiseNotification(DataManager.Instance.Tr("notify_missing_feed"));
                 return false;
             }
 
+            var itemCfg = DataManager.Instance.GetItem(chosenFeedId);
             var rarityCfg = DataManager.Instance.GetRaritySetting(horse.rarity);
+
             float hungerRed = itemCfg != null ? itemCfg.hungerReduction : 30f;
             float baseTrustGain = itemCfg != null ? itemCfg.trustGain : DataManager.Instance.Balance.needs.feedTrustGain;
+            if (chosenFeedId == favoriteFeedId)
+                baseTrustGain += 2f; // Favorite feed bonus!
+
             float trustGain = baseTrustGain * rarityCfg.trustMultiplier;
 
             horse.hunger = Mathf.Clamp(horse.hunger - hungerRed, 0f, 100f);
@@ -269,15 +331,23 @@ namespace HorseFarm.Core
                 horse.thirst = Mathf.Clamp(horse.thirst - itemCfg.thirstReduction, 0f, 100f);
             horse.trust = Mathf.Clamp(horse.trust + trustGain, 0f, 100f);
 
-            AudioManager.Instance?.PlayChew();
-            FindHorseController(horse.id)?.TriggerInteractReaction(false);
+            // Schedule manure drop 16-28 seconds after eating!
+            horse.hasPendingManure = true;
+            horse.pendingManureTimer = UnityEngine.Random.Range(16f, 28f);
 
-            int xpGain = DataManager.Instance.Balance.xp.feedOrWater;
+            AudioManager.Instance?.PlayChew();
+            string feedName = itemCfg != null ? DataManager.Instance.Tr(itemCfg.nameKey) : chosenFeedId;
+            string popMsg = chosenFeedId == "item_apple"
+                ? $"♪ Kişneme! -{Mathf.RoundToInt(hungerRed)} Açlık (Elma!)"
+                : $"♪ Kişneme! -{Mathf.RoundToInt(hungerRed)} Açlık";
+            FindHorseController(horse.id)?.TriggerInteractReaction(chosenFeedId == "item_apple", popMsg, new Color(0.45f, 0.95f, 0.45f));
+
+            int xpGain = DataManager.Instance.Balance.xp.feedOrWater + (chosenFeedId == "item_apple" ? 3 : 0);
             AddXp(xpGain);
             QuestSystem.RecordAction(State, DataManager.Instance, "feed", 1);
             QuestSystem.RecordAction(State, DataManager.Instance, "trust", 0);
 
-            GameEvents.RaiseNotification(DataManager.Instance.Tr("notify_fed_horse", horse.name, xpGain));
+            GameEvents.RaiseNotification(DataManager.Instance.Tr("notify_fed_horse", horse.name, feedName, Mathf.RoundToInt(hungerRed), xpGain));
             GameEvents.RaiseHorsesChanged();
             SaveManager.Save(State);
             return true;
@@ -301,7 +371,7 @@ namespace HorseFarm.Core
             horse.trust = Mathf.Clamp(horse.trust + trustGain, 0f, 100f);
 
             AudioManager.Instance?.PlayDrink();
-            FindHorseController(horse.id)?.TriggerInteractReaction(false);
+            FindHorseController(horse.id)?.TriggerInteractReaction(false, "♪ Kişneme! -40 Susuzluk", new Color(0.35f, 0.78f, 1f));
 
             int xpGain = DataManager.Instance.Balance.xp.feedOrWater;
             AddXp(xpGain);
@@ -339,7 +409,7 @@ namespace HorseFarm.Core
             horse.trust = Mathf.Clamp(horse.trust + trustGain, 0f, 100f);
 
             AudioManager.Instance?.PlayGroom();
-            FindHorseController(horse.id)?.TriggerInteractReaction(true);
+            FindHorseController(horse.id)?.TriggerInteractReaction(true, $"♥ +{Mathf.RoundToInt(trustGain)} Sevgi! ♪", new Color(1f, 0.55f, 0.75f));
 
             int xpGain = DataManager.Instance.Balance.xp.groom;
             AddXp(xpGain);
@@ -352,7 +422,40 @@ namespace HorseFarm.Core
             return true;
         }
 
-        // --- Merchant & Market & Upgrades (GDD 5.6, 5.7, 5.8, 5.9) ---
+        public bool HealHorse(HorseData horse)
+        {
+            if (horse == null || DataManager.Instance == null) return false;
+            if (!horse.isSick)
+            {
+                GameEvents.RaiseNotification(DataManager.Instance.Tr("notify_horse_not_sick", horse.name));
+                return false;
+            }
+
+            if (!InventorySystem.RemoveItem(State, "item_medicine", 1))
+            {
+                GameEvents.RaiseNotification(DataManager.Instance.Tr("notify_missing_medicine"));
+                return false;
+            }
+
+            horse.isSick = false;
+            horse.sickCheckTimer = 150f;
+            horse.trust = Mathf.Clamp(horse.trust + 6f, 0f, 100f);
+
+            AudioManager.Instance?.PlayHeal();
+            FindHorseController(horse.id)?.TriggerInteractReaction(true, "✚ İYİLEŞTİ! ♪", new Color(0.35f, 1f, 0.65f));
+
+            int xpGain = 15;
+            AddXp(xpGain);
+            QuestSystem.RecordAction(State, DataManager.Instance, "care", 1);
+            QuestSystem.RecordAction(State, DataManager.Instance, "trust", 0);
+
+            GameEvents.RaiseNotification(DataManager.Instance.Tr("notify_horse_healed", horse.name, xpGain));
+            GameEvents.RaiseHorsesChanged();
+            SaveManager.Save(State);
+            return true;
+        }
+
+        // --- Merchant, Market & Upgrades ---
 
         public bool BuyItemFromMerchant(string itemId, int quantity)
         {
@@ -409,7 +512,6 @@ namespace HorseFarm.Core
             if (!State.unlockedBreedIds.Contains(breed.id))
                 State.unlockedBreedIds.Add(breed.id);
 
-            // GDD 5.6: "Tüccardan satın alınan at, çiftliğe hemen eklenir (kota yeterliyse) ve güven 20 ile başlar."
             HorseData newHorse = EconomySystem.CreateNewHorse(breed, null, null, 20f);
             State.horses.Add(newHorse);
             SpawnHorseInstance(newHorse, State.horses.Count - 1);
@@ -431,11 +533,20 @@ namespace HorseFarm.Core
             if (horse == null || DataManager.Instance == null) return false;
             if (!State.horses.Contains(horse)) return false;
 
+            // Dismount or stop leading if selling this horse
+            HorseController ctrl = FindHorseController(horse.id);
+            if (PlayerController.Instance != null)
+            {
+                if (PlayerController.Instance.MountedHorse == ctrl)
+                    PlayerController.Instance.DismountHorse();
+                if (PlayerController.Instance.LedHorse == ctrl)
+                    PlayerController.Instance.ToggleLeadHorse(null);
+            }
+
             int price = EconomySystem.CalculateHorseSellPrice(horse, DataManager.Instance);
             int xpGain = Mathf.RoundToInt(price * DataManager.Instance.Balance.xp.sellHorsePriceRatio);
 
             State.horses.Remove(horse);
-            HorseController ctrl = FindHorseController(horse.id);
             if (ctrl != null)
             {
                 SpawnedHorses.Remove(ctrl);
@@ -511,7 +622,7 @@ namespace HorseFarm.Core
             return true;
         }
 
-        // --- Quests, XP, Levels & Regions (GDD 5.2 & 5.10) ---
+        // --- Quests, XP, Levels & Regions ---
 
         public void CompleteQuest(string questId)
         {
@@ -612,7 +723,7 @@ namespace HorseFarm.Core
             return true;
         }
 
-        // --- Danger Event Outcomes (GDD 5.5) ---
+        // --- Danger Event Outcomes ---
 
         public void ApplyMinorStartleTrustLoss(float loss)
         {
@@ -643,10 +754,33 @@ namespace HorseFarm.Core
             GameEvents.RaiseHorsesChanged();
         }
 
+        public void ApplyThiefFailurePenalty(HorseData victim, float trustPenalty, float panicDurationSec)
+        {
+            if (victim == null && State.horses.Count > 0)
+                victim = State.horses[0];
+
+            AddGold(-30);
+
+            if (victim != null)
+            {
+                victim.trust = Mathf.Clamp(victim.trust - trustPenalty, 0f, 100f);
+                HorseController ctrl = FindHorseController(victim.id);
+                if (ctrl != null)
+                {
+                    ctrl.transform.position = pastureCenter;
+                    ctrl.TriggerPanic(panicDurationSec);
+                }
+                if (DataManager.Instance != null)
+                {
+                    GameEvents.RaiseNotification(DataManager.Instance.Tr("notify_thief_failed", victim.name, Mathf.RoundToInt(trustPenalty)));
+                }
+            }
+            GameEvents.RaiseHorsesChanged();
+        }
+
         private void EnsureConnectedPastureFencesRuntime()
         {
             if (GameObject.Find("FenceWallCollider") != null) return;
-
             GameObject oldFences = GameObject.Find("PastureFences");
             if (oldFences == null || oldFences.transform.childCount == 0) return;
 
