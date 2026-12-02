@@ -371,60 +371,60 @@ namespace HorseFarm.EditorTools
 
             if (isRiding)
             {
-                // Natural horseback riding pose: thighs forward & spread OUTWARD (+In-Out) straddling horse flanks cleanly
-                SetMuscleCurve(clip, "Left Upper Leg Front-Back", 0.54f, 0.54f, dur);
-                SetMuscleCurve(clip, "Right Upper Leg Front-Back", 0.54f, 0.54f, dur);
+                // Natural horseback riding pose: thighs forward & spread OUTWARD (+In-Out), knees gently bent (+0.32), hands forward holding reins
+                SetMuscleCurve(clip, "Left Upper Leg Front-Back", 0.52f, 0.52f, dur);
+                SetMuscleCurve(clip, "Right Upper Leg Front-Back", 0.52f, 0.52f, dur);
                 SetMuscleCurve(clip, "Left Upper Leg In-Out", 0.56f, 0.56f, dur);
                 SetMuscleCurve(clip, "Right Upper Leg In-Out", 0.56f, 0.56f, dur);
-                SetMuscleCurve(clip, "Left Lower Leg Stretch", -0.42f, -0.42f, dur);
-                SetMuscleCurve(clip, "Right Lower Leg Stretch", -0.42f, -0.42f, dur);
-                SetMuscleCurve(clip, "Left Foot Up-Down", 0.15f, 0.15f, dur);
-                SetMuscleCurve(clip, "Right Foot Up-Down", 0.15f, 0.15f, dur);
-                SetMuscleCurve(clip, "Left Arm Down-Up", -0.48f, -0.48f, dur);
-                SetMuscleCurve(clip, "Right Arm Down-Up", -0.48f, -0.48f, dur);
-                SetMuscleCurve(clip, "Left Arm Front-Back", 0.42f, 0.42f, dur);
-                SetMuscleCurve(clip, "Right Arm Front-Back", 0.42f, 0.42f, dur);
-                SetMuscleCurve(clip, "Left Forearm Stretch", -0.40f, -0.40f, dur);
-                SetMuscleCurve(clip, "Right Forearm Stretch", -0.40f, -0.40f, dur);
-                SetMuscleCurve(clip, "Spine Front-Back", 0.10f, 0.06f, dur);
-                SetMuscleCurve(clip, "Chest Front-Back", 0.06f, 0.03f, dur);
+                SetMuscleCurve(clip, "Left Lower Leg Stretch", 0.32f, 0.32f, dur);
+                SetMuscleCurve(clip, "Right Lower Leg Stretch", 0.32f, 0.32f, dur);
+                SetMuscleCurve(clip, "Left Foot Up-Down", 0.10f, 0.10f, dur);
+                SetMuscleCurve(clip, "Right Foot Up-Down", 0.10f, 0.10f, dur);
+                SetMuscleCurve(clip, "Left Arm Down-Up", -0.42f, -0.42f, dur);
+                SetMuscleCurve(clip, "Right Arm Down-Up", -0.42f, -0.42f, dur);
+                SetMuscleCurve(clip, "Left Arm Front-Back", 0.36f, 0.36f, dur);
+                SetMuscleCurve(clip, "Right Arm Front-Back", 0.36f, 0.36f, dur);
+                SetMuscleCurve(clip, "Left Forearm Stretch", 0.45f, 0.45f, dur);
+                SetMuscleCurve(clip, "Right Forearm Stretch", 0.45f, 0.45f, dur);
+                SetMuscleCurve(clip, "Spine Front-Back", 0.08f, 0.05f, dur);
+                SetMuscleCurve(clip, "Chest Front-Back", 0.05f, 0.02f, dur);
             }
             else if (isScream)
             {
                 // Expressive scream pose standing upright on ground (RootT.y = 0.96)
-                SetMuscleCurve(clip, "Left Upper Leg Front-Back", 0.04f, 0.04f, dur);
-                SetMuscleCurve(clip, "Right Upper Leg Front-Back", 0.04f, 0.04f, dur);
-                SetMuscleCurve(clip, "Left Upper Leg In-Out", 0.08f, 0.08f, dur);
-                SetMuscleCurve(clip, "Right Upper Leg In-Out", 0.08f, 0.08f, dur);
-                SetMuscleCurve(clip, "Left Lower Leg Stretch", 0.96f, 0.96f, dur);
-                SetMuscleCurve(clip, "Right Lower Leg Stretch", 0.96f, 0.96f, dur);
-                SetMuscleCurve(clip, "Spine Front-Back", -0.18f, -0.12f, dur);
-                SetMuscleCurve(clip, "Chest Front-Back", -0.18f, -0.10f, dur);
-                SetMuscleCurve(clip, "Head Nod Down-Up", 0.32f, 0.25f, dur);
-                SetMuscleCurve(clip, "Left Arm Down-Up", 0.42f, 0.35f, dur);
-                SetMuscleCurve(clip, "Right Arm Down-Up", 0.42f, 0.35f, dur);
-                SetMuscleCurve(clip, "Left Forearm Stretch", -0.25f, -0.20f, dur);
-                SetMuscleCurve(clip, "Right Forearm Stretch", -0.25f, -0.20f, dur);
+                SetMuscleCurve(clip, "Left Upper Leg Front-Back", 0.02f, 0.02f, dur);
+                SetMuscleCurve(clip, "Right Upper Leg Front-Back", 0.02f, 0.02f, dur);
+                SetMuscleCurve(clip, "Left Upper Leg In-Out", 0.10f, 0.10f, dur);
+                SetMuscleCurve(clip, "Right Upper Leg In-Out", 0.10f, 0.10f, dur);
+                SetMuscleCurve(clip, "Left Lower Leg Stretch", 0.94f, 0.94f, dur);
+                SetMuscleCurve(clip, "Right Lower Leg Stretch", 0.94f, 0.94f, dur);
+                SetMuscleCurve(clip, "Spine Front-Back", -0.14f, -0.08f, dur);
+                SetMuscleCurve(clip, "Chest Front-Back", -0.14f, -0.08f, dur);
+                SetMuscleCurve(clip, "Head Nod Down-Up", 0.28f, 0.20f, dur);
+                SetMuscleCurve(clip, "Left Arm Down-Up", 0.35f, 0.28f, dur);
+                SetMuscleCurve(clip, "Right Arm Down-Up", 0.35f, 0.28f, dur);
+                SetMuscleCurve(clip, "Left Forearm Stretch", 0.55f, 0.60f, dur);
+                SetMuscleCurve(clip, "Right Forearm Stretch", 0.55f, 0.60f, dur);
             }
             else
             {
-                // Relaxed natural standing idle pose with straight legs & feet firmly on ground (RootT.y = 0.96)
-                SetMuscleCurve(clip, "Left Upper Leg Front-Back", 0.02f, 0.02f, dur);
-                SetMuscleCurve(clip, "Right Upper Leg Front-Back", 0.02f, 0.02f, dur);
-                SetMuscleCurve(clip, "Left Upper Leg In-Out", 0.06f, 0.06f, dur);
-                SetMuscleCurve(clip, "Right Upper Leg In-Out", 0.06f, 0.06f, dur);
-                SetMuscleCurve(clip, "Left Lower Leg Stretch", 0.98f, 0.98f, dur);
-                SetMuscleCurve(clip, "Right Lower Leg Stretch", 0.98f, 0.98f, dur);
-                SetMuscleCurve(clip, "Left Foot Up-Down", 0.0f, 0.0f, dur);
-                SetMuscleCurve(clip, "Right Foot Up-Down", 0.0f, 0.0f, dur);
-                SetMuscleCurve(clip, "Left Arm Down-Up", -0.78f, -0.75f, dur);
-                SetMuscleCurve(clip, "Right Arm Down-Up", -0.78f, -0.75f, dur);
-                SetMuscleCurve(clip, "Left Forearm Stretch", -0.12f, -0.15f, dur);
-                SetMuscleCurve(clip, "Right Forearm Stretch", -0.12f, -0.15f, dur);
-                SetMuscleCurve(clip, "Left Shoulder Down-Up", -0.18f, -0.14f, dur);
-                SetMuscleCurve(clip, "Right Shoulder Down-Up", -0.18f, -0.14f, dur);
-                SetMuscleCurve(clip, "Spine Front-Back", 0.02f, -0.02f, dur);
-                SetMuscleCurve(clip, "Chest Front-Back", 0.04f, -0.02f, dur);
+                // Completely natural relaxed standing idle pose: arms hanging comfortably at sides with gentle elbow curve (+0.82), relaxed hip-width stance
+                SetMuscleCurve(clip, "Left Upper Leg Front-Back", 0.00f, 0.00f, dur);
+                SetMuscleCurve(clip, "Right Upper Leg Front-Back", 0.00f, 0.00f, dur);
+                SetMuscleCurve(clip, "Left Upper Leg In-Out", 0.11f, 0.11f, dur);
+                SetMuscleCurve(clip, "Right Upper Leg In-Out", 0.11f, 0.11f, dur);
+                SetMuscleCurve(clip, "Left Lower Leg Stretch", 0.94f, 0.94f, dur);
+                SetMuscleCurve(clip, "Right Lower Leg Stretch", 0.94f, 0.94f, dur);
+                SetMuscleCurve(clip, "Left Foot Up-Down", 0.02f, 0.02f, dur);
+                SetMuscleCurve(clip, "Right Foot Up-Down", 0.02f, 0.02f, dur);
+                SetMuscleCurve(clip, "Left Arm Down-Up", -0.58f, -0.56f, dur);
+                SetMuscleCurve(clip, "Right Arm Down-Up", -0.58f, -0.56f, dur);
+                SetMuscleCurve(clip, "Left Forearm Stretch", 0.82f, 0.80f, dur);
+                SetMuscleCurve(clip, "Right Forearm Stretch", 0.82f, 0.80f, dur);
+                SetMuscleCurve(clip, "Left Shoulder Down-Up", -0.06f, -0.04f, dur);
+                SetMuscleCurve(clip, "Right Shoulder Down-Up", -0.06f, -0.04f, dur);
+                SetMuscleCurve(clip, "Spine Front-Back", 0.01f, -0.01f, dur);
+                SetMuscleCurve(clip, "Chest Front-Back", 0.02f, -0.01f, dur);
             }
 
             AnimationClipSettings settings = AnimationUtility.GetAnimationClipSettings(clip);
@@ -622,9 +622,11 @@ namespace HorseFarm.EditorTools
             AnimatorController wolfAc = AnimatorController.CreateAnimatorControllerAtPath(wolfControllerPath);
             wolfAc.AddParameter("Speed", AnimatorControllerParameterType.Float);
             wolfAc.AddParameter("Flinch", AnimatorControllerParameterType.Trigger);
+            wolfAc.AddParameter("Attack", AnimatorControllerParameterType.Trigger);
 
             AnimationClip runClip = LoadClipFromFbx(runFbxPath);
             AnimationClip cowerClip = LoadClipFromFbx("Assets/Synty/PolygonDog/Animations/Actions_Standing/_POLYGON_Dog_Action_Standing_Cower.fbx");
+            AnimationClip biteClip = LoadClipFromFbx("Assets/Synty/PolygonDog/Animations/Attack/_POLYGON_Dog_Attack_Bite.fbx");
 
             AnimatorStateMachine sm = wolfAc.layers[0].stateMachine;
             AnimatorState stRun = sm.AddState("Run");
@@ -646,6 +648,23 @@ namespace HorseFarm.EditorTools
                 tBack.hasExitTime = true;
                 tBack.exitTime = 0.85f;
                 tBack.duration = 0.12f;
+            }
+
+            if (biteClip != null)
+            {
+                AnimatorState stAttack = sm.AddState("Attack");
+                stAttack.motion = biteClip;
+
+                var tAtk = sm.AddAnyStateTransition(stAttack);
+                tAtk.hasExitTime = false;
+                tAtk.canTransitionToSelf = false;
+                tAtk.duration = 0.06f;
+                tAtk.AddCondition(AnimatorConditionMode.If, 0f, "Attack");
+
+                var tAtkBack = stAttack.AddTransition(stRun);
+                tAtkBack.hasExitTime = true;
+                tAtkBack.exitTime = 0.88f;
+                tAtkBack.duration = 0.10f;
             }
 
             EditorUtility.SetDirty(wolfAc);

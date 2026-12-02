@@ -67,7 +67,7 @@ namespace HorseFarm.Audio
 
         private void Update()
         {
-            float targetCalm = _isDangerActive ? musicVolume * 0.25f : musicVolume;
+            float targetCalm = _isDangerActive ? 0f : musicVolume;
             float targetDanger = _isDangerActive ? musicVolume * 0.95f : 0f;
 
             _calmMusicSource.volume = Mathf.MoveTowards(_calmMusicSource.volume, targetCalm, Time.deltaTime * 0.6f);
@@ -113,22 +113,31 @@ namespace HorseFarm.Audio
         {
             const int sampleRate = 22050;
 
-            // 1. Calm acoustic plucked string loop (8 seconds)
-            int calmSamples = sampleRate * 8;
-            float[] calmData = new float[calmSamples];
-            float[] notes = { 261.63f, 329.63f, 392.00f, 329.63f, 293.66f, 349.23f, 440.00f, 392.00f };
-            int samplesPerNote = calmSamples / notes.Length;
-            for (int i = 0; i < calmSamples; i++)
+            // 1. Load "Wavecont - Inspiring Uke" from Resources/Audio as the calm background music
+            AudioClip externalCalm = Resources.Load<AudioClip>("Audio/CalmMusic_InspiringUke");
+            if (externalCalm != null)
             {
-                int noteIdx = (i / samplesPerNote) % notes.Length;
-                float freq = notes[noteIdx];
-                float localT = (i % samplesPerNote) / (float)sampleRate;
-                float env = Mathf.Exp(-localT * 2.8f);
-                float pad = Mathf.Sin(2f * Mathf.PI * (freq * 0.5f) * (i / (float)sampleRate)) * 0.14f;
-                float pluck = (Mathf.Sin(2f * Mathf.PI * freq * localT) + 0.35f * Mathf.Sin(4f * Mathf.PI * freq * localT)) * env * 0.24f;
-                calmData[i] = Mathf.Clamp(pad + pluck, -0.8f, 0.8f);
+                _calmMusicSource.clip = externalCalm;
             }
-            _calmMusicSource.clip = CreateClip("CalmLoop", calmData, sampleRate);
+            else
+            {
+                // Fallback procedural calm acoustic plucked string loop (8 seconds)
+                int calmSamples = sampleRate * 8;
+                float[] calmData = new float[calmSamples];
+                float[] notes = { 261.63f, 329.63f, 392.00f, 329.63f, 293.66f, 349.23f, 440.00f, 392.00f };
+                int samplesPerNote = calmSamples / notes.Length;
+                for (int i = 0; i < calmSamples; i++)
+                {
+                    int noteIdx = (i / samplesPerNote) % notes.Length;
+                    float freq = notes[noteIdx];
+                    float localT = (i % samplesPerNote) / (float)sampleRate;
+                    float env = Mathf.Exp(-localT * 2.8f);
+                    float pad = Mathf.Sin(2f * Mathf.PI * (freq * 0.5f) * (i / (float)sampleRate)) * 0.14f;
+                    float pluck = (Mathf.Sin(2f * Mathf.PI * freq * localT) + 0.35f * Mathf.Sin(4f * Mathf.PI * freq * localT)) * env * 0.24f;
+                    calmData[i] = Mathf.Clamp(pad + pluck, -0.8f, 0.8f);
+                }
+                _calmMusicSource.clip = CreateClip("CalmLoop", calmData, sampleRate);
+            }
 
             // 2. Danger tense pulsing low strings loop (4 seconds)
             int dangerSamples = sampleRate * 4;

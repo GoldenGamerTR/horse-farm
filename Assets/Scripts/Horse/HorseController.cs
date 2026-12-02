@@ -55,6 +55,12 @@ namespace HorseFarm.Horse
         private float _leadTrustTimer;
         private float _hoofstepTimer;
 
+        // Fence-jump arc when led/stolen across a fence
+        private bool _isStolenJumpingFence;
+        private float _stolenJumpElapsed;
+        private float _stolenJumpCooldown;
+        private float _stolenJumpArcY;
+
         private static readonly int HashSpeed = Animator.StringToHash("Speed");
         private static readonly int HashIsGrazing = Animator.StringToHash("IsGrazing");
         private static readonly int HashRearUp = Animator.StringToHash("RearUp");
@@ -192,6 +198,11 @@ namespace HorseFarm.Horse
             }
             else if (!IsRidden && !IsLed)
             {
+                _isStolenJumpingFence = false;
+                _stolenJumpArcY = 0f;
+                Vector3 p = transform.position;
+                p.y = 0f;
+                transform.position = p;
                 CurrentState = HorseAIState.Wander;
             }
         }
@@ -387,24 +398,76 @@ namespace HorseFarm.Horse
                 return;
             }
 
-            // When being stolen by a Thief
+            // When being stolen by a Thief — exit cleanly through the open south gate OR jump over any fence (never clip!)
             if (_thiefTransform != null)
             {
                 CurrentState = HorseAIState.Stolen;
-                Vector3 behindThief = _thiefTransform.position - _thiefTransform.forward * 2.1f;
-                behindThief.y = transform.position.y;
-                float d = Vector3.Distance(transform.position, behindThief);
-                if (d > 0.35f)
+                if (_stolenJumpCooldown > 0f) _stolenJumpCooldown -= deltaTime;
+
+                if (_isStolenJumpingFence)
                 {
-                    Vector3 dir = (behindThief - transform.position);
-                    dir.y = 0f;
-                    if (dir.sqrMagnitude > 0.01f)
-                        transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(dir.normalized), deltaTime * 6f);
-                    transform.position = Vector3.MoveTowards(transform.position, behindThief, 3.2f * deltaTime);
-                    UpdateAnimator(1.6f, false);
+                    _stolenJumpElapsed += deltaTime;
+                    float jt = Mathf.Clamp01(_stolenJumpElapsed / 0.68f);
+                    _stolenJumpArcY = 4f * 1.75f * jt * (1f - jt);
+                    if (jt >= 1f)
+                    {
+                        _isStolenJumpingFence = false;
+                        _stolenJumpArcY = 0f;
+                    }
                 }
                 else
                 {
+                    _stolenJumpArcY = 0f;
+                }
+
+                // If horse is still inside pasture while thief is heading out or outside the south gate, steer through gate center (0, 0, -10.4) first!
+                bool horseInside = transform.position.x >= -15.6f && transform.position.x <= 15.6f
+                                   && transform.position.z >= -9.8f && transform.position.z <= 13.8f;
+                bool thiefPastGate = _thiefTransform.position.z < -9.2f;
+
+                Vector3 followGoal;
+                if (horseInside && thiefPastGate && Mathf.Abs(transform.position.x) > 2.2f)
+                {
+                    followGoal = new Vector3(0f, 0f, -8.0f);
+                }
+                else if (horseInside && thiefPastGate)
+                {
+                    followGoal = new Vector3(0f, 0f, -11.2f);
+                }
+                else
+                {
+                    followGoal = _thiefTransform.position - _thiefTransform.forward * 2.2f;
+                    followGoal.y = 0f;
+                }
+
+                Vector3 flatCur = new Vector3(transform.position.x, 0f, transform.position.z);
+                float d = Vector3.Distance(flatCur, followGoal);
+                if (d > 0.35f)
+                {
+                    Vector3 dir = followGoal - flatCur;
+                    dir.y = 0f;
+                    if (dir.sqrMagnitude > 0.01f)
+                    {
+                        Vector3 normDir = dir.normalized;
+                        if (!_isStolenJumpingFence && _stolenJumpCooldown <= 0f && IsFenceDirectlyAhead(flatCur, normDir, 1.55f))
+                        {
+                            _isStolenJumpingFence = true;
+                            _stolenJumpElapsed = 0f;
+                            _stolenJumpCooldown = 1.25f;
+                            AudioManager.Instance?.PlaySnort();
+                        }
+
+                        transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(normDir), deltaTime * 7f);
+                    }
+
+                    float stealSpeed = _isStolenJumpingFence ? 4.4f : (d > 3.5f ? 3.9f : 3.2f);
+                    Vector3 nextFlat = Vector3.MoveTowards(flatCur, followGoal, stealSpeed * deltaTime);
+                    transform.position = new Vector3(nextFlat.x, _stolenJumpArcY, nextFlat.z);
+                    UpdateAnimator(_isStolenJumpingFence ? 2.6f : 1.7f, false);
+                }
+                else
+                {
+                    transform.position = new Vector3(transform.position.x, _stolenJumpArcY, transform.position.z);
                     UpdateAnimator(0f, false);
                 }
                 return;
@@ -690,6 +753,23 @@ namespace HorseFarm.Horse
             transform.rotation = Quaternion.Slerp(transform.rotation, targetRot, deltaTime * 5.0f);
             transform.position = current + chosenDir * (speed * deltaTime);
             return true;
+        }
+
+        private bool IsFenceDirectlyAhead(Vector3 flatPos, Vector3 flatDir, float checkDist)
+        {
+            Vector3 origin = new Vector3(flatPos.x, 0.85f, flatPos.z);
+            RaycastHit[] hits = Physics.RaycastAll(origin, flatDir, checkDist, ~0, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < hits.Length; i++)
+            {
+                Collider col = hits[i].collider;
+                if (col == null) continue;
+                if (col.gameObject.name.Contains("Fence") ||
+                    (col.transform.parent != null && col.transform.parent.name.Contains("Fence")))
+                {
+                    return true;
+                }
+            }
+            return false;
         }
 
         private bool IsDirectionBlocked(Vector3 originPos, Vector3 dir, float checkDist)

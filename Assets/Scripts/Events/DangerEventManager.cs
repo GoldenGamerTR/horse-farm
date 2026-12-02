@@ -120,17 +120,20 @@ namespace HorseFarm.Events
             }
 
             ActiveWolf.TickWolf(Time.deltaTime);
+            Vector3 refPos = ActiveWolf.GetCurrentHuntPoint();
             DistanceToTarget = Vector3.Distance(
                 new Vector3(ActiveWolf.transform.position.x, 0f, ActiveWolf.transform.position.z),
-                new Vector3(barnTargetPosition.x, 0f, barnTargetPosition.z)
+                new Vector3(refPos.x, 0f, refPos.z)
             );
 
             string eventName = DataManager.Instance != null ? DataManager.Instance.Tr(ActiveConfig.nameKey) : "Kurt";
             GameEvents.RaiseDangerEventUpdate(true, "wolf", eventName, DistanceToTarget, CurrentScreams, ActiveConfig.requiredScreams);
 
-            if (DistanceToTarget <= ActiveConfig.barnReachDistance)
+            // If wolf has finished assaulting horses (player didn't repel it), or no horses exist and it reached the barn
+            bool noHorsesReachedBarn = ActiveWolf.TargetHorse == null && DistanceToTarget <= ActiveConfig.barnReachDistance;
+            if (ActiveWolf.HasFinishedAssault || noHorsesReachedBarn)
             {
-                HandleWolfReachedBarn();
+                HandleWolfFinishedAssault(noHorsesReachedBarn);
             }
         }
 
@@ -182,10 +185,14 @@ namespace HorseFarm.Events
             IsEventActive = true;
             CurrentScreams = 0;
 
-            float angle = Random.Range(-65f, 65f) * Mathf.Deg2Rad;
-            float dist = Random.Range(ActiveConfig.spawnMinDistance, ActiveConfig.spawnMaxDistance);
+            // Spawn cleanly on flat farm ground (clear of outer hills/mountains at r > 50m)
+            float angle = Random.Range(-55f, 55f) * Mathf.Deg2Rad;
+            float dist = Random.Range(32f, 43f);
+            Vector3 spawnCenter = new Vector3(0f, 0f, 2f);
             Vector3 spawnDir = new Vector3(Mathf.Sin(angle), 0f, -Mathf.Cos(angle)).normalized;
-            Vector3 spawnPos = barnTargetPosition + spawnDir * dist;
+            Vector3 spawnPos = spawnCenter + spawnDir * dist;
+            spawnPos.x = Mathf.Clamp(spawnPos.x, -36f, 36f);
+            spawnPos.z = Mathf.Clamp(spawnPos.z, -42f, -22f);
             spawnPos.y = 0f;
 
             if (ActiveConfig.type == "thief")
@@ -211,15 +218,42 @@ namespace HorseFarm.Events
 
         private void SpawnWolf(Vector3 spawnPos)
         {
+            spawnPos.y = 0f;
             GameObject wolfObj = wolfPrefab != null
                 ? Instantiate(wolfPrefab, spawnPos, Quaternion.identity)
                 : GameObject.CreatePrimitive(PrimitiveType.Capsule);
             wolfObj.transform.position = spawnPos;
             wolfObj.name = "DangerWolf_" + ActiveConfig.id;
 
+            HorseController targetHorse = PickNearestHorse(spawnPos);
             ActiveWolf = wolfObj.GetComponent<WolfController>() ?? wolfObj.AddComponent<WolfController>();
-            ActiveWolf.Setup(barnTargetPosition, ActiveConfig.moveSpeed);
-            DistanceToTarget = Vector3.Distance(spawnPos, barnTargetPosition);
+            ActiveWolf.Setup(targetHorse, barnTargetPosition, ActiveConfig.moveSpeed, ActiveConfig.trustPenalty, ActiveConfig.panicDurationSec);
+
+            Vector3 refPos = ActiveWolf.GetCurrentHuntPoint();
+            DistanceToTarget = Vector3.Distance(spawnPos, refPos);
+        }
+
+        private HorseController PickNearestHorse(Vector3 fromPos)
+        {
+            if (GameManager.Instance == null || GameManager.Instance.SpawnedHorses.Count == 0)
+                return null;
+
+            HorseController best = null;
+            float bestDistSq = float.MaxValue;
+            for (int i = 0; i < GameManager.Instance.SpawnedHorses.Count; i++)
+            {
+                var h = GameManager.Instance.SpawnedHorses[i];
+                if (h == null || h.Data == null) continue;
+                Vector3 diff = h.transform.position - fromPos;
+                diff.y = 0f;
+                float dSq = diff.sqrMagnitude + (h.IsRidden ? 400f : 0f);
+                if (dSq < bestDistSq)
+                {
+                    bestDistSq = dSq;
+                    best = h;
+                }
+            }
+            return best;
         }
 
         private void SpawnThief(Vector3 spawnPos)
@@ -233,6 +267,11 @@ namespace HorseFarm.Events
                 return;
             }
 
+            // Spawn thief south of the open paddock entrance so he approaches through the gate cleanly
+            spawnPos.x = Mathf.Clamp(spawnPos.x, -18f, 18f);
+            spawnPos.z = Mathf.Clamp(spawnPos.z, -34f, -24f);
+            spawnPos.y = 0f;
+
             GameObject thiefObj = thiefPrefab != null
                 ? Instantiate(thiefPrefab, spawnPos, Quaternion.identity)
                 : GameObject.CreatePrimitive(PrimitiveType.Capsule);
@@ -240,8 +279,7 @@ namespace HorseFarm.Events
             thiefObj.name = "DangerThief";
 
             ActiveThief = thiefObj.GetComponent<ThiefController>() ?? thiefObj.AddComponent<ThiefController>();
-            Vector3 escapePos = spawnPos + (spawnPos - barnTargetPosition).normalized * 12f;
-            escapePos.y = 0f;
+            Vector3 escapePos = new Vector3(spawnPos.x >= 0f ? 14f : -14f, 0f, -40f);
             ActiveThief.Setup(targetHorse, escapePos, ActiveConfig.moveSpeed);
             DistanceToTarget = Vector3.Distance(spawnPos, targetHorse.transform.position);
         }
@@ -362,26 +400,29 @@ namespace HorseFarm.Events
             EndDangerEvent();
         }
 
-        private void HandleWolfReachedBarn()
+        private void HandleWolfFinishedAssault(bool noHorsesReachedBarn)
         {
-            if (GameManager.Instance != null)
+            if (noHorsesReachedBarn && GameManager.Instance != null)
             {
                 GameManager.Instance.ApplyWolfBarnFailurePenalty(ActiveConfig.trustPenalty, ActiveConfig.panicDurationSec);
             }
 
             if (ActiveWolf != null)
             {
-                Destroy(ActiveWolf.gameObject);
+                Vector3 awayDir = (ActiveWolf.transform.position - barnTargetPosition);
+                awayDir.y = 0f;
+                if (awayDir.sqrMagnitude < 0.01f) awayDir = Vector3.back;
+                ActiveWolf.SetFleeing(ActiveWolf.transform.position + awayDir.normalized * 55f);
             }
             EndDangerEvent();
         }
 
         private void HandleThiefEscaped()
         {
-            HorseData victim = ActiveThief != null && ActiveThief.TargetHorse != null ? ActiveThief.TargetHorse.Data : null;
+            HorseController stolenHorse = ActiveThief != null ? ActiveThief.TargetHorse : null;
             if (GameManager.Instance != null)
             {
-                GameManager.Instance.ApplyThiefFailurePenalty(victim, ActiveConfig.trustPenalty, ActiveConfig.panicDurationSec);
+                GameManager.Instance.ApplyThiefHorseStolen(stolenHorse);
             }
 
             if (ActiveThief != null)

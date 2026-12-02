@@ -119,8 +119,9 @@
     { "key": "notify_scream_miss", "value": "Tehdide dönük olmalı ve 15m yakınında olmalısın!" },
     { "key": "notify_wolf_repelled", "value": "Kurt uzaklaştırıldı! +{0} XP, +{1} Bonus Altın!" },
     { "key": "notify_thief_repelled", "value": "Hırsız korkup kaçtı ve atın kurtuldu! +{0} XP, +{1} Bonus Altın!" },
+    { "key": "notify_wolf_attacked_horse", "value": "KURT SALDIRDI! Kurt {0} atını ısırdı (-{1} Sevgi)! [F] ile bağırıp kovala!" },
     { "key": "notify_wolf_reached_barn", "value": "Kurt ahıra ulaştı! {0} paniğe kapıldı ve güven kaybetti (-{1})!" },
-    { "key": "notify_thief_failed", "value": "Hırsız {0} atını korkutup kaçtı! (-{1} Sevgi, -30 Altın hasar)" },
+    { "key": "notify_thief_failed", "value": "Hırsız {0} atını çalıp kaçtı! Atın artık gitti!" },
 
     { "key": "item_water_name", "value": "Su (Kova)" },
     { "key": "item_water_desc", "value": "Susuzluk -40, Sevgi +2" },

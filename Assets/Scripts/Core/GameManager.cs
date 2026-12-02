@@ -734,6 +734,23 @@ namespace HorseFarm.Core
             GameEvents.RaiseHorsesChanged();
         }
 
+        public void ApplyWolfHorseAttack(HorseController targetHorse, float trustLoss, float panicDurationSec)
+        {
+            if (targetHorse == null || targetHorse.Data == null) return;
+
+            HorseData victim = targetHorse.Data;
+            victim.trust = Mathf.Clamp(victim.trust - trustLoss, 0f, 100f);
+            targetHorse.TriggerPanic(panicDurationSec);
+
+            GameEvents.RaiseWorldFeedback(targetHorse.transform.position + Vector3.up * 2.5f, $"⚠ KURT SALDIRDI! -{Mathf.RoundToInt(trustLoss)} Sevgi", new Color(1f, 0.2f, 0.2f));
+            if (DataManager.Instance != null)
+            {
+                GameEvents.RaiseNotification(DataManager.Instance.Tr("notify_wolf_attacked_horse", victim.name, Mathf.RoundToInt(trustLoss)));
+            }
+            GameEvents.RaiseHorsesChanged();
+            SaveManager.Save(State);
+        }
+
         public void ApplyWolfBarnFailurePenalty(float trustPenalty, float panicDurationSec)
         {
             if (State.horses.Count == 0) return;
@@ -754,28 +771,48 @@ namespace HorseFarm.Core
             GameEvents.RaiseHorsesChanged();
         }
 
-        public void ApplyThiefFailurePenalty(HorseData victim, float trustPenalty, float panicDurationSec)
+        public void ApplyThiefHorseStolen(HorseController stolenCtrl)
         {
+            HorseData victim = stolenCtrl != null ? stolenCtrl.Data : null;
             if (victim == null && State.horses.Count > 0)
-                victim = State.horses[0];
-
-            AddGold(-30);
-
-            if (victim != null)
             {
-                victim.trust = Mathf.Clamp(victim.trust - trustPenalty, 0f, 100f);
-                HorseController ctrl = FindHorseController(victim.id);
-                if (ctrl != null)
-                {
-                    ctrl.transform.position = pastureCenter;
-                    ctrl.TriggerPanic(panicDurationSec);
-                }
-                if (DataManager.Instance != null)
-                {
-                    GameEvents.RaiseNotification(DataManager.Instance.Tr("notify_thief_failed", victim.name, Mathf.RoundToInt(trustPenalty)));
-                }
+                victim = State.horses[0];
+                stolenCtrl = FindHorseController(victim.id);
+            }
+
+            if (victim == null) return;
+
+            string stolenName = victim.name;
+
+            // Safely clear player mount/lead references if somehow active
+            if (PlayerController.Instance != null && stolenCtrl != null)
+            {
+                if (PlayerController.Instance.MountedHorse == stolenCtrl)
+                    PlayerController.Instance.DismountHorse();
+                if (PlayerController.Instance.LedHorse == stolenCtrl)
+                    PlayerController.Instance.ToggleLeadHorse(null);
+            }
+
+            // Permanently remove the stolen horse from the farm & save file (never respawns!)
+            State.horses.Remove(victim);
+            if (stolenCtrl != null)
+            {
+                SpawnedHorses.Remove(stolenCtrl);
+                Destroy(stolenCtrl.gameObject);
+            }
+
+            if (DataManager.Instance != null)
+            {
+                GameEvents.RaiseNotification(DataManager.Instance.Tr("notify_thief_failed", stolenName));
             }
             GameEvents.RaiseHorsesChanged();
+            SaveManager.Save(State);
+        }
+
+        public void ApplyThiefFailurePenalty(HorseData victim, float trustPenalty, float panicDurationSec)
+        {
+            HorseController ctrl = victim != null ? FindHorseController(victim.id) : null;
+            ApplyThiefHorseStolen(ctrl);
         }
 
         private void EnsureConnectedPastureFencesRuntime()
