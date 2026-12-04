@@ -36,6 +36,10 @@ namespace HorseFarm.Core
 
         public bool IsAnyModalOpen { get; set; }
 
+        // Demo/presentation mode: unlimited gold so all items, horses & upgrades can be showcased easily
+        public bool infiniteGoldDemoMode = true;
+        public const int DemoInfiniteGold = 999999;
+
         private float _autoSaveTimer = 25f;
 
         private void Awake()
@@ -68,6 +72,11 @@ namespace HorseFarm.Core
             else
             {
                 InitializeNewGameState();
+            }
+
+            if (infiniteGoldDemoMode)
+            {
+                State.gold = DemoInfiniteGold;
             }
 
             QuestSystem.EnsureStarterQuestsActive(State, DataManager.Instance);
@@ -118,7 +127,7 @@ namespace HorseFarm.Core
             State = new PlayerState
             {
                 saveVersion = 1,
-                gold = startCfg.gold,
+                gold = infiniteGoldDemoMode ? DemoInfiniteGold : startCfg.gold,
                 level = startCfg.level,
                 xp = 0,
                 currentRegionId = startCfg.startingRegionId,
@@ -291,6 +300,13 @@ namespace HorseFarm.Core
         {
             if (horse == null || DataManager.Instance == null) return false;
 
+            // Prevent infinite feeding when the horse is already full
+            if (horse.hunger <= 0.5f)
+            {
+                GameEvents.RaiseNotification(DataManager.Instance.Tr("notify_horse_already_full", horse.name));
+                return false;
+            }
+
             var breed = DataManager.Instance.GetBreed(horse.breedId);
             string favoriteFeedId = breed != null ? breed.requiredFeedId : "item_basic_feed";
 
@@ -356,6 +372,14 @@ namespace HorseFarm.Core
         public bool WaterHorse(HorseData horse)
         {
             if (horse == null || DataManager.Instance == null) return false;
+
+            // Prevent infinite watering when the horse is not thirsty
+            if (horse.thirst <= 0.5f)
+            {
+                GameEvents.RaiseNotification(DataManager.Instance.Tr("notify_horse_not_thirsty", horse.name));
+                return false;
+            }
+
             if (!InventorySystem.RemoveItem(State, "item_water", 1))
             {
                 GameEvents.RaiseNotification(DataManager.Instance.Tr("notify_missing_water"));
@@ -466,7 +490,7 @@ namespace HorseFarm.Core
             if (itemCfg == null) return false;
 
             int totalCost = itemCfg.price * quantity;
-            if (State.gold < totalCost)
+            if (!infiniteGoldDemoMode && State.gold < totalCost)
             {
                 GameEvents.RaiseNotification(DataManager.Instance.Tr("notify_not_enough_gold"));
                 return false;
@@ -478,7 +502,10 @@ namespace HorseFarm.Core
                 return false;
             }
 
-            State.gold -= totalCost;
+            if (infiniteGoldDemoMode)
+                State.gold = DemoInfiniteGold;
+            else
+                State.gold -= totalCost;
             InventorySystem.AddItem(State, itemId, quantity, DataManager.Instance.Balance.inventory.maxStackSize);
             AudioManager.Instance?.PlayCoin();
             GameEvents.RaiseGoldChanged(State.gold);
@@ -502,13 +529,16 @@ namespace HorseFarm.Core
                 return false;
             }
 
-            if (State.gold < breed.price)
+            if (!infiniteGoldDemoMode && State.gold < breed.price)
             {
                 GameEvents.RaiseNotification(DataManager.Instance.Tr("notify_not_enough_gold"));
                 return false;
             }
 
-            State.gold -= breed.price;
+            if (infiniteGoldDemoMode)
+                State.gold = DemoInfiniteGold;
+            else
+                State.gold -= breed.price;
             if (!State.unlockedBreedIds.Contains(breed.id))
                 State.unlockedBreedIds.Add(breed.id);
 
@@ -575,13 +605,16 @@ namespace HorseFarm.Core
             }
             if (nextCfg == null) return false;
 
-            if (State.gold < nextCfg.cost)
+            if (!infiniteGoldDemoMode && State.gold < nextCfg.cost)
             {
                 GameEvents.RaiseNotification(DataManager.Instance.Tr("notify_not_enough_gold"));
                 return false;
             }
 
-            State.gold -= nextCfg.cost;
+            if (infiniteGoldDemoMode)
+                State.gold = DemoInfiniteGold;
+            else
+                State.gold -= nextCfg.cost;
             State.upgrades.barn = nextLv;
             State.horseCapacity = nextCfg.capacity;
 
@@ -604,13 +637,16 @@ namespace HorseFarm.Core
             }
             if (nextCfg == null) return false;
 
-            if (State.gold < nextCfg.cost)
+            if (!infiniteGoldDemoMode && State.gold < nextCfg.cost)
             {
                 GameEvents.RaiseNotification(DataManager.Instance.Tr("notify_not_enough_gold"));
                 return false;
             }
 
-            State.gold -= nextCfg.cost;
+            if (infiniteGoldDemoMode)
+                State.gold = DemoInfiniteGold;
+            else
+                State.gold -= nextCfg.cost;
             State.upgrades.storage = nextLv;
             State.inventory.slots = nextCfg.slots;
 
@@ -659,6 +695,12 @@ namespace HorseFarm.Core
 
         public void AddGold(int amount)
         {
+            if (infiniteGoldDemoMode)
+            {
+                State.gold = DemoInfiniteGold;
+                GameEvents.RaiseGoldChanged(State.gold);
+                return;
+            }
             if (amount == 0) return;
             State.gold = Mathf.Max(0, State.gold + amount);
             GameEvents.RaiseGoldChanged(State.gold);
@@ -727,10 +769,7 @@ namespace HorseFarm.Core
 
         public void ApplyMinorStartleTrustLoss(float loss)
         {
-            for (int i = 0; i < State.horses.Count; i++)
-            {
-                State.horses[i].trust = Mathf.Clamp(State.horses[i].trust - loss, 0f, 100f);
-            }
+            // Keep earned trust intact when player successfully repels a danger threat
             GameEvents.RaiseHorsesChanged();
         }
 

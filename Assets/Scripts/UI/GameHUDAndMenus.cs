@@ -444,7 +444,10 @@ namespace HorseFarm.UI
 
             // Row 1: Gold (left) & Level + Title (right)
             GUI.DrawTexture(new Rect(x, y, 26f, 26f), HudIconFactory.Coin);
-            GUI.Label(new Rect(x + 32f, y - 1f, 145f, 28f), dm.Tr("hud_gold", st.gold), _styleGoldBig);
+            string goldText = GameManager.Instance.infiniteGoldDemoMode
+                ? "∞ Altın"
+                : dm.Tr("hud_gold", st.gold);
+            GUI.Label(new Rect(x + 32f, y - 1f, 145f, 28f), goldText, _styleGoldBig);
 
             string title = dm.GetPlayerTitle(st.level);
             GUI.DrawTexture(new Rect(x + 178f, y + 1f, 24f, 24f), HudIconFactory.Star);
@@ -1056,9 +1059,15 @@ namespace HorseFarm.UI
             GUILayout.Space(10f);
 
             // Quick Actions Row (Water, Groom, Heal, Lead, Mount)
+            bool isAlreadyFull = h.hunger <= 0.5f;
+            bool isNotThirsty = h.thirst <= 0.5f;
+
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button($"Su Ver ({waterCount})", _styleButton, GUILayout.Height(34f)))
+            GUI.enabled = !isNotThirsty;
+            if (GUILayout.Button(isNotThirsty ? "Susuz Değil ✓" : $"Su Ver ({waterCount})", _styleButton, GUILayout.Height(34f)))
                 GameManager.Instance.WaterHorse(h);
+            GUI.enabled = true;
+
             if (GUILayout.Button($"Tımarla ({groomCount})", _styleButton, GUILayout.Height(34f)))
                 GameManager.Instance.GroomHorse(h);
             if (GUILayout.Button($"İyileştir ({medCount})", _styleButton, GUILayout.Height(34f)))
@@ -1081,7 +1090,9 @@ namespace HorseFarm.UI
             GUILayout.EndHorizontal();
 
             GUILayout.Space(10f);
-            GUILayout.Label("Besleme — Çantandaki Yemleri Seç (Elma en çok açlık doldurur!):", _styleTitle);
+            GUILayout.Label(isAlreadyFull
+                ? "Besleme — ✓ Bu at tamamen tok (Açlık: 0). Acıkınca tekrar besleyebilirsin:"
+                : "Besleme — Çantandaki Yemleri Seç (Elma en çok açlık doldurur!):", _styleTitle);
 
             _scrollPos = GUILayout.BeginScrollView(_scrollPos, GUILayout.Height(165f));
             var feeds = GameManager.Instance.GetAvailableFeedsInInventory();
@@ -1100,8 +1111,10 @@ namespace HorseFarm.UI
                     GUILayout.Space(6f);
                     GUILayout.Label($"{dm.Tr(f.nameKey)} (x{cnt}) — Açlık -{Mathf.RoundToInt(f.hungerReduction)}, Sevgi +{Mathf.RoundToInt(f.trustGain)}", _styleBody);
                     GUILayout.FlexibleSpace();
-                    if (GUILayout.Button("Yedir", _styleButton, GUILayout.Width(100f), GUILayout.Height(26f)))
+                    GUI.enabled = !isAlreadyFull;
+                    if (GUILayout.Button(isAlreadyFull ? "Tok ✓" : "Yedir", _styleButton, GUILayout.Width(100f), GUILayout.Height(26f)))
                         GameManager.Instance.FeedHorse(h, f.id);
+                    GUI.enabled = true;
                     GUILayout.EndHorizontal();
                     GUILayout.Space(3f);
                 }

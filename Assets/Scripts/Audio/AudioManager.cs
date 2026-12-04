@@ -13,6 +13,7 @@ namespace HorseFarm.Audio
         private AudioSource _dangerMusicSource;
         private AudioSource _sfxSource;
         private bool _isDangerActive;
+        private float _nextNeighAllowedTime;
 
         private AudioClip _clipFootstep;
         private AudioClip _clipChew;
@@ -85,8 +86,10 @@ namespace HorseFarm.Audio
         public void PlayNeigh()
         {
             if (_sfxSource == null || _clipNeigh == null) return;
+            if (Time.time < _nextNeighAllowedTime) return;
+            _nextNeighAllowedTime = Time.time + 10.0f;
             _sfxSource.pitch = Random.Range(0.92f, 1.08f);
-            _sfxSource.PlayOneShot(_clipNeigh, sfxVolume * 0.95f);
+            _sfxSource.PlayOneShot(_clipNeigh, sfxVolume * 0.58f);
             _sfxSource.pitch = 1f;
         }
         public void PlaySnort() => PlayClip(_clipSnort, 0.65f);

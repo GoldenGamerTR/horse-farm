@@ -356,13 +356,13 @@ namespace HorseFarm.EditorTools
         private static AnimationClip CreateHumanoidPoseClip(string assetPath, bool loop, bool isRiding, bool isScream)
         {
             AnimationClip clip = new AnimationClip();
-            float dur = isScream ? 0.75f : 2.0f;
+            float dur = isScream ? 0.75f : (isRiding ? 2.0f : 4.0f);
 
             // CRITICAL for Unity Humanoid clips: always set RootT and RootQ!
             // Without RootT.y, Mecanim defaults RootT.y to 0.0 which sinks the character's pelvis into the ground!
             float rootHeightY = isRiding ? 0.08f : 0.96f;
             SetMuscleCurve(clip, "RootT.x", 0f, 0f, dur);
-            SetMuscleCurve(clip, "RootT.y", rootHeightY, isRiding ? rootHeightY + 0.015f : rootHeightY + 0.008f, dur);
+            SetMuscleCurve(clip, "RootT.y", rootHeightY, isRiding ? rootHeightY + 0.015f : rootHeightY + 0.007f, dur);
             SetMuscleCurve(clip, "RootT.z", 0f, 0f, dur);
             SetMuscleCurve(clip, "RootQ.x", 0f, 0f, dur);
             SetMuscleCurve(clip, "RootQ.y", 0f, 0f, dur);
@@ -408,23 +408,56 @@ namespace HorseFarm.EditorTools
             }
             else
             {
-                // Completely natural relaxed standing idle pose: arms hanging comfortably at sides with gentle elbow curve (+0.82), relaxed hip-width stance
-                SetMuscleCurve(clip, "Left Upper Leg Front-Back", 0.00f, 0.00f, dur);
-                SetMuscleCurve(clip, "Right Upper Leg Front-Back", 0.00f, 0.00f, dur);
-                SetMuscleCurve(clip, "Left Upper Leg In-Out", 0.11f, 0.11f, dur);
+                // Alive, relaxed, natural standing idle animation (4.0s cycle):
+                // Subtle contrapposto stance, clear relaxed arms with natural palm orientation & soft curled fingers, gentle breathing & head glance
+                SetMuscleCurve(clip, "Left Upper Leg Front-Back", 0.05f, 0.04f, dur);
+                SetMuscleCurve(clip, "Right Upper Leg Front-Back", -0.04f, -0.05f, dur);
+                SetMuscleCurve(clip, "Left Upper Leg In-Out", 0.09f, 0.09f, dur);
                 SetMuscleCurve(clip, "Right Upper Leg In-Out", 0.11f, 0.11f, dur);
-                SetMuscleCurve(clip, "Left Lower Leg Stretch", 0.94f, 0.94f, dur);
-                SetMuscleCurve(clip, "Right Lower Leg Stretch", 0.94f, 0.94f, dur);
+                SetMuscleCurve(clip, "Left Upper Leg Twist In-Out", 0.12f, 0.12f, dur);
+                SetMuscleCurve(clip, "Right Upper Leg Twist In-Out", 0.12f, 0.12f, dur);
+                SetMuscleCurve(clip, "Left Lower Leg Stretch", 0.91f, 0.92f, dur);
+                SetMuscleCurve(clip, "Right Lower Leg Stretch", 0.94f, 0.93f, dur);
                 SetMuscleCurve(clip, "Left Foot Up-Down", 0.02f, 0.02f, dur);
                 SetMuscleCurve(clip, "Right Foot Up-Down", 0.02f, 0.02f, dur);
-                SetMuscleCurve(clip, "Left Arm Down-Up", -0.58f, -0.56f, dur);
-                SetMuscleCurve(clip, "Right Arm Down-Up", -0.58f, -0.56f, dur);
-                SetMuscleCurve(clip, "Left Forearm Stretch", 0.82f, 0.80f, dur);
-                SetMuscleCurve(clip, "Right Forearm Stretch", 0.82f, 0.80f, dur);
-                SetMuscleCurve(clip, "Left Shoulder Down-Up", -0.06f, -0.04f, dur);
-                SetMuscleCurve(clip, "Right Shoulder Down-Up", -0.06f, -0.04f, dur);
-                SetMuscleCurve(clip, "Spine Front-Back", 0.01f, -0.01f, dur);
-                SetMuscleCurve(clip, "Chest Front-Back", 0.02f, -0.01f, dur);
+
+                // Relaxed arms hanging comfortably outside holsters with soft elbow bend and inward-facing palms
+                SetMuscleCurve(clip, "Left Shoulder Down-Up", -0.08f, -0.02f, dur);
+                SetMuscleCurve(clip, "Right Shoulder Down-Up", -0.08f, -0.02f, dur);
+                SetMuscleCurve(clip, "Left Arm Down-Up", -0.50f, -0.46f, dur);
+                SetMuscleCurve(clip, "Right Arm Down-Up", -0.50f, -0.46f, dur);
+                SetMuscleCurve(clip, "Left Arm Front-Back", -0.05f, -0.02f, dur);
+                SetMuscleCurve(clip, "Right Arm Front-Back", -0.05f, -0.02f, dur);
+                SetMuscleCurve(clip, "Left Arm Twist In-Out", -0.10f, -0.08f, dur);
+                SetMuscleCurve(clip, "Right Arm Twist In-Out", -0.10f, -0.08f, dur);
+                SetMuscleCurve(clip, "Left Forearm Stretch", 0.78f, 0.75f, dur);
+                SetMuscleCurve(clip, "Right Forearm Stretch", 0.78f, 0.75f, dur);
+                SetMuscleCurve(clip, "Left Forearm Twist In-Out", 0.14f, 0.14f, dur);
+                SetMuscleCurve(clip, "Right Forearm Twist In-Out", 0.14f, 0.14f, dur);
+                SetMuscleCurve(clip, "Left Hand Down-Up", -0.05f, -0.03f, dur);
+                SetMuscleCurve(clip, "Right Hand Down-Up", -0.05f, -0.03f, dur);
+
+                // Softly relaxed fingers (avoid flat paddle hands)
+                string[] sides = { "Left", "Right" };
+                string[] fingers = { "Index", "Middle", "Ring", "Little" };
+                foreach (string side in sides)
+                {
+                    SetMuscleCurve(clip, $"{side} Thumb 1 Stretched", 0.45f, 0.45f, dur);
+                    SetMuscleCurve(clip, $"{side} Thumb 2 Stretched", 0.35f, 0.35f, dur);
+                    foreach (string finger in fingers)
+                    {
+                        SetMuscleCurve(clip, $"{side} {finger} 1 Stretched", 0.40f, 0.38f, dur);
+                        SetMuscleCurve(clip, $"{side} {finger} 2 Stretched", 0.34f, 0.32f, dur);
+                        SetMuscleCurve(clip, $"{side} {finger} 3 Stretched", 0.30f, 0.28f, dur);
+                    }
+                }
+
+                // Calm breathing & gentle natural head glance around the farm
+                SetMuscleCurve(clip, "Spine Front-Back", 0.01f, -0.025f, dur);
+                SetMuscleCurve(clip, "Chest Front-Back", 0.03f, -0.035f, dur);
+                SetMuscleCurveWave(clip, "Spine Left-Right", 0.00f, 0.025f, 0.00f, -0.025f, dur);
+                SetMuscleCurveWave(clip, "Head Turn Left-Right", 0.00f, 0.11f, 0.00f, -0.09f, dur);
+                SetMuscleCurve(clip, "Head Nod Down-Up", 0.02f, -0.025f, dur);
             }
 
             AnimationClipSettings settings = AnimationUtility.GetAnimationClipSettings(clip);
@@ -446,6 +479,19 @@ namespace HorseFarm.EditorTools
                 new Keyframe(0f, vStart),
                 new Keyframe(dur * 0.5f, vMid),
                 new Keyframe(dur, vStart)
+            );
+            EditorCurveBinding binding = EditorCurveBinding.FloatCurve("", typeof(Animator), muscleName);
+            AnimationUtility.SetEditorCurve(clip, binding, curve);
+        }
+
+        private static void SetMuscleCurveWave(AnimationClip clip, string muscleName, float v0, float v1, float v2, float v3, float dur)
+        {
+            AnimationCurve curve = new AnimationCurve(
+                new Keyframe(0f, v0),
+                new Keyframe(dur * 0.25f, v1),
+                new Keyframe(dur * 0.50f, v2),
+                new Keyframe(dur * 0.75f, v3),
+                new Keyframe(dur, v0)
             );
             EditorCurveBinding binding = EditorCurveBinding.FloatCurve("", typeof(Animator), muscleName);
             AnimationUtility.SetEditorCurve(clip, binding, curve);

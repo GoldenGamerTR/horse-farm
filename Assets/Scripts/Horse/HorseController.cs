@@ -291,7 +291,6 @@ namespace HorseFarm.Horse
             Data.trust = Mathf.Clamp(Data.trust + amount * rarityCfg.trustMultiplier, 0f, 100f);
             if (Data.trust > prev + 0.1f)
             {
-                AudioManager.Instance?.PlayNeigh();
                 GameEvents.RaiseWorldFeedback(transform.position + Vector3.up * 2.4f, feedbackLabel, new Color(1f, 0.45f, 0.65f));
                 GameEvents.RaiseHorsesChanged();
                 HorseFarm.Economy.QuestSystem.RecordAction(GameManager.Instance.State, DataManager.Instance, "trust", 0);
@@ -317,24 +316,10 @@ namespace HorseFarm.Horse
             Data.hunger = Mathf.Clamp(Data.hunger + needsCfg.hungerIncreasePerMin * dtMin, 0f, 100f);
             Data.thirst = Mathf.Clamp(Data.thirst + needsCfg.thirstIncreasePerMin * dtMin, 0f, 100f);
 
-            if (Data.hunger >= needsCfg.criticalThreshold || Data.thirst >= needsCfg.criticalThreshold)
-            {
-                float lossRate = (Data.hunger >= 99f || Data.thirst >= 99f)
-                    ? needsCfg.trustLossHighNeedsPerMin * 2.5f
-                    : needsCfg.trustLossHighNeedsPerMin;
-                Data.trust = Mathf.Clamp(Data.trust - lossRate * dtMin, 0f, 100f);
-            }
-            else if (Time.time - _lastInteractionRealtime > 45f && !IsRidden && !IsLed)
-            {
-                Data.trust = Mathf.Clamp(Data.trust - needsCfg.trustLossNoInteractionPerMin * dtMin, 0f, 100f);
-            }
+            // Earned horse trust/love is preserved passively (never drains on its own when idle/hungry/thirsty/sick/panicking)
 
-            // Sickness trust drain & periodic sickness roll
-            if (Data.isSick)
-            {
-                Data.trust = Mathf.Clamp(Data.trust - 2.5f * dtMin, 0f, 100f);
-            }
-            else
+            // Periodic sickness roll (when not already sick)
+            if (!Data.isSick)
             {
                 Data.sickCheckTimer -= deltaTime;
                 if (Data.sickCheckTimer <= 0f)
@@ -374,10 +359,6 @@ namespace HorseFarm.Horse
             if (Data.isPanicking)
             {
                 Data.panicRemainingSec -= deltaTime;
-                float panicLoss = DataManager.Instance?.Balance?.ai != null
-                    ? DataManager.Instance.Balance.ai.panicTrustLossPerSec
-                    : 5f;
-                Data.trust = Mathf.Clamp(Data.trust - panicLoss * deltaTime, 0f, 100f);
                 if (Data.panicRemainingSec <= 0f)
                 {
                     Data.isPanicking = false;
@@ -666,8 +647,12 @@ namespace HorseFarm.Horse
             {
                 _animator.SetTrigger(HashRearUp);
             }
-            AudioManager.Instance?.PlayNeigh();
-            string label = string.IsNullOrEmpty(feedbackText) ? "♪ Kişneme!" : feedbackText;
+            // Only neigh occasionally on special delighted interactions (subject to 10s AudioManager cooldown)
+            if (rearUp)
+            {
+                AudioManager.Instance?.PlayNeigh();
+            }
+            string label = string.IsNullOrEmpty(feedbackText) ? "♥ Mutlu!" : feedbackText;
             Color col = feedbackColor ?? new Color(1f, 0.88f, 0.35f);
             GameEvents.RaiseWorldFeedback(transform.position + Vector3.up * 2.4f, label, col);
         }

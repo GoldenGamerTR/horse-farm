@@ -164,7 +164,6 @@ namespace HorseFarm.Player
             LedHorse = horse;
             LedHorse.SetLedBy(transform);
             if (_leadRope != null) _leadRope.enabled = true;
-            AudioManager.Instance?.PlayNeigh();
             if (DataManager.Instance != null)
                 GameEvents.RaiseNotification(DataManager.Instance.Tr("notify_lead_started", horse.Data.name));
         }
@@ -192,7 +191,6 @@ namespace HorseFarm.Player
             _verticalVelocity = 0f;
 
             AudioManager.Instance?.PlayMount();
-            AudioManager.Instance?.PlayNeigh();
 
             if (DataManager.Instance != null)
                 GameEvents.RaiseNotification(DataManager.Instance.Tr("notify_mounted_horse", horse.Data.name));

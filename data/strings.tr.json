@@ -87,6 +87,8 @@
     { "key": "notify_missing_groom", "value": "Envanterde Tımar Seti yok! Tüccardan satın al." },
     { "key": "notify_missing_medicine", "value": "Envanterde At İlacı yok! Tüccardan satın al." },
     { "key": "notify_horse_not_sick", "value": "{0} zaten sağlıklı, ilaca gerek yok." },
+    { "key": "notify_horse_already_full", "value": "{0} zaten tamamen tok! Tekrar acıkınca besleyebilirsin." },
+    { "key": "notify_horse_not_thirsty", "value": "{0} şu an susuz değil! Susayınca tekrar su verebilirsin." },
     { "key": "notify_horse_healed", "value": "{0} iyileşti ve neşeyle kişnedi! (+{1} XP, +6 Sevgi)" },
     { "key": "notify_horse_got_sick", "value": "Dikkat! {0} hastalandı! Tüccardan At İlacı alıp iyileştir." },
     { "key": "notify_groom_cooldown", "value": "Bu at yakın zamanda tımarlandı. ({0} sn bekle)" },
