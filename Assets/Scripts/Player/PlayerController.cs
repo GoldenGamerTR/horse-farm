@@ -2,6 +2,8 @@ using UnityEngine;
 using HorseFarm.Core;
 using HorseFarm.Horse;
 using HorseFarm.Audio;
+using HorseFarm.World;
+using HorseFarm.Events;
 
 namespace HorseFarm.Player
 {
@@ -19,14 +21,26 @@ namespace HorseFarm.Player
 
         public bool IsRunning { get; private set; }
         public bool IsMounted => MountedHorse != null;
+        public bool IsInsideHouse { get; private set; }
+        public bool IsSleeping { get; private set; }
         public HorseController MountedHorse { get; private set; }
         public HorseController LedHorse { get; private set; }
         public CharacterController CharacterCtrl => _cc;
         public float ScreamCooldownRemaining => Mathf.Max(0f, _nextScreamAllowedTime - Time.time);
 
+        public Vector3 houseInteriorSpawnPos = new Vector3(120f, 0.05f, -2.1f);
+        public Vector3 houseExteriorReturnPos = new Vector3(-21.6f, 0.05f, 11.8f);
+
         private CharacterController _cc;
         private Animator _animator;
         private LineRenderer _leadRope;
+        private Transform _cowboyModelTransform;
+        private Vector3 _preSleepStandPos;
+        private float _sleepElapsedSec;
+        private float _nightSleepSec;
+        private float _plannedNightRaidDelay;
+        private bool _willTriggerNightRaid;
+        private bool _wakeDebounce;
 
         private float _verticalVelocity;
         private Vector3 _smoothedMoveDir;
@@ -67,6 +81,7 @@ namespace HorseFarm.Player
                 _animator.enabled = true;
                 _animator.applyRootMotion = false;
                 _animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+                _cowboyModelTransform = _animator.transform;
             }
             HidePistolIfPresent();
             CreateScreamVisualRing();
@@ -214,15 +229,198 @@ namespace HorseFarm.Player
                 GameEvents.RaiseNotification(DataManager.Instance.Tr("notify_dismounted_horse", hName));
         }
 
+        // --- Farmhouse Interior Entry / Exit & Bed Sleeping System ---
+
+        public void EnterFarmhouse()
+        {
+            if (IsInsideHouse) return;
+            if (IsMounted) DismountHorse();
+            if (LedHorse != null) ToggleLeadHorse(null);
+
+            _cc.enabled = false;
+            transform.position = houseInteriorSpawnPos;
+            transform.rotation = Quaternion.Euler(0f, 0f, 0f);
+            _targetCameraYaw = 0f;
+            _currentCameraYaw = 0f;
+            _targetCameraPitch = 14f;
+            _currentCameraPitch = 14f;
+            _verticalVelocity = 0f;
+            _cc.enabled = true;
+            IsInsideHouse = true;
+            _smoothedFocusPoint = transform.position + Vector3.up * 1.55f;
+
+            AudioManager.Instance?.PlayClick();
+            GameEvents.RaiseWorldFeedback(transform.position + Vector3.up * 2.1f, "🏠 Çiftlik Evine Girdin", new Color(1f, 0.9f, 0.55f));
+        }
+
+        public void ExitFarmhouse()
+        {
+            if (!IsInsideHouse) return;
+            if (IsSleeping) WakeUp(false, null);
+
+            _cc.enabled = false;
+            transform.position = houseExteriorReturnPos;
+            transform.rotation = Quaternion.Euler(0f, 125f, 0f);
+            _targetCameraYaw = 125f;
+            _currentCameraYaw = 125f;
+            _targetCameraPitch = 16f;
+            _currentCameraPitch = 16f;
+            _verticalVelocity = 0f;
+            _cc.enabled = true;
+            IsInsideHouse = false;
+            _smoothedFocusPoint = transform.position + Vector3.up * cameraHeight;
+
+            AudioManager.Instance?.PlayClick();
+            GameEvents.RaiseWorldFeedback(transform.position + Vector3.up * 2.1f, "🌿 Çiftliğe Çıktın", new Color(0.55f, 0.95f, 0.55f));
+        }
+
+        public void StartSleepingAtBed(Transform bedTransform)
+        {
+            if (IsSleeping) return;
+
+            if (DangerEventManager.Instance != null && DangerEventManager.Instance.IsEventActive)
+            {
+                if (DataManager.Instance != null)
+                    GameEvents.RaiseNotification(DataManager.Instance.Tr("notify_sleep_danger_active"));
+                return;
+            }
+
+            _preSleepStandPos = transform.position;
+            IsSleeping = true;
+            _sleepElapsedSec = 0f;
+            _nightSleepSec = 0f;
+            _wakeDebounce = true;
+
+            // High chance of wolf/thief raid when sleeping during night so the player gets woken up dramatically!
+            bool alreadyNight = DayNightCycleManager.Instance != null && DayNightCycleManager.Instance.IsNight;
+            _willTriggerNightRaid = alreadyNight ? (Random.value < 0.90f) : (Random.value < 0.78f);
+            _plannedNightRaidDelay = Random.Range(2.2f, 3.6f);
+
+            _cc.enabled = false;
+            _verticalVelocity = 0f;
+
+            // Position Cowboy neatly lying on top of the bed mattress
+            Vector3 bedPos = bedTransform != null ? bedTransform.position : new Vector3(117.2f, 0f, 2.2f);
+            transform.position = new Vector3(bedPos.x, 0.72f, bedPos.z);
+            transform.rotation = Quaternion.Euler(0f, 90f, 0f);
+            if (_cowboyModelTransform != null)
+            {
+                _cowboyModelTransform.localRotation = Quaternion.Euler(-85f, 0f, 0f);
+                _cowboyModelTransform.localPosition = new Vector3(0f, 0.12f, -0.55f);
+            }
+
+            if (_animator != null && _animator.runtimeAnimatorController != null)
+            {
+                _animator.SetFloat(HashSpeed, 0f);
+                _animator.SetBool(HashIsRiding, false);
+            }
+
+            if (DayNightCycleManager.Instance != null)
+            {
+                DayNightCycleManager.Instance.timeScaleMultiplier = 18f;
+            }
+
+            AudioManager.Instance?.PlayClick();
+        }
+
+        public void WakeUp(bool interruptedByDanger, string threatName)
+        {
+            if (!IsSleeping) return;
+            IsSleeping = false;
+
+            if (DayNightCycleManager.Instance != null)
+            {
+                DayNightCycleManager.Instance.timeScaleMultiplier = 1f;
+            }
+
+            if (_cowboyModelTransform != null)
+            {
+                _cowboyModelTransform.localRotation = Quaternion.identity;
+                _cowboyModelTransform.localPosition = Vector3.zero;
+            }
+
+            transform.position = new Vector3(_preSleepStandPos.x, 0.05f, _preSleepStandPos.z);
+            transform.rotation = Quaternion.Euler(0f, 180f, 0f);
+            _cc.enabled = true;
+
+            if (interruptedByDanger)
+            {
+                string label = string.IsNullOrEmpty(threatName) ? "Kurt veya Hırsız" : threatName;
+                if (DataManager.Instance != null)
+                    GameEvents.RaiseNotification(DataManager.Instance.Tr("notify_sleep_woke_danger", label));
+                GameEvents.RaiseWorldFeedback(transform.position + Vector3.up * 2.2f, "⚠ SALDIRI! HEMEN DIŞARI ÇIK!", new Color(1f, 0.25f, 0.2f));
+            }
+            else if (DataManager.Instance != null)
+            {
+                GameEvents.RaiseNotification(DataManager.Instance.Tr("notify_sleep_woke_morning"));
+                GameEvents.RaiseWorldFeedback(transform.position + Vector3.up * 2.2f, "☀ Dinç Uyandın!", new Color(1f, 0.92f, 0.45f));
+            }
+        }
+
+        private void TickSleepMode()
+        {
+            _sleepElapsedSec += Time.deltaTime;
+
+            if (_wakeDebounce)
+            {
+                _wakeDebounce = false;
+                return;
+            }
+
+            // Allow manual wake-up anytime via [E] or [ESC]
+            if (GameInput.IsEscapePressed() || (_sleepElapsedSec > 0.45f && GameInput.IsInteractPressed()))
+            {
+                WakeUp(false, null);
+                return;
+            }
+
+            if (DayNightCycleManager.Instance != null)
+            {
+                bool isNight = DayNightCycleManager.Instance.IsNight;
+                float hour = DayNightCycleManager.Instance.CurrentHour;
+
+                // Nighttime wolf or thief attack wakes the player up!
+                if (isNight && _willTriggerNightRaid)
+                {
+                    _nightSleepSec += Time.deltaTime;
+                    if (_nightSleepSec >= _plannedNightRaidDelay)
+                    {
+                        _willTriggerNightRaid = false;
+                        if (DangerEventManager.Instance != null && !DangerEventManager.Instance.IsEventActive)
+                        {
+                            string chosenType = Random.value < 0.55f ? "wolf" : "thief";
+                            DangerEventManager.Instance.TriggerDangerEvent(chosenType);
+                            string tName = chosenType == "thief" ? "At Hırsızı" : "Kurt";
+                            WakeUp(true, tName);
+                            return;
+                        }
+                    }
+                }
+
+                // Peaceful morning wake-up around 07:00
+                if (_sleepElapsedSec > 2.0f && hour >= 6.6f && hour <= 8.2f)
+                {
+                    WakeUp(false, null);
+                    return;
+                }
+            }
+        }
+
         private void Update()
         {
             var pCfg = DataManager.Instance?.Balance?.player ?? new PlayerBalanceConfig();
 
             bool menuOpen = GameManager.Instance != null && GameManager.Instance.IsAnyModalOpen;
-            bool cursorFree = menuOpen || GameInput.IsAltHeld();
+            bool cursorFree = menuOpen || GameInput.IsAltHeld() || IsSleeping;
 
             Cursor.lockState = cursorFree ? CursorLockMode.None : CursorLockMode.Locked;
             Cursor.visible = cursorFree;
+
+            if (IsSleeping)
+            {
+                TickSleepMode();
+                return;
+            }
 
             if (!cursorFree)
             {
@@ -233,6 +431,10 @@ namespace HorseFarm.Player
                 if (GameInput.IsScreamPressed())
                 {
                     TryScream(pCfg);
+                }
+                if (GameInput.IsQuickEatPressed())
+                {
+                    GameManager.Instance?.EatPlayerFood();
                 }
             }
 
@@ -401,8 +603,17 @@ namespace HorseFarm.Player
         {
             if (cameraTransform == null) return;
 
-            float targetDist = IsMounted ? cameraDistance + 1.4f : cameraDistance;
-            float targetH = IsMounted ? cameraHeight + 0.55f : cameraHeight;
+            if (IsSleeping)
+            {
+                Vector3 bedFocus = transform.position + Vector3.up * 0.45f;
+                Vector3 sleepCamPos = new Vector3(121.2f, 2.55f, -0.3f);
+                cameraTransform.position = Vector3.Lerp(cameraTransform.position, sleepCamPos, Time.deltaTime * 4f);
+                cameraTransform.LookAt(bedFocus);
+                return;
+            }
+
+            float targetDist = IsMounted ? cameraDistance + 1.4f : (IsInsideHouse ? 2.85f : cameraDistance);
+            float targetH = IsMounted ? cameraHeight + 0.55f : (IsInsideHouse ? 1.62f : cameraHeight);
             Vector3 focusOrigin = IsMounted && MountedHorse != null ? MountedHorse.transform.position : transform.position;
             Vector3 targetFocus = focusOrigin + Vector3.up * targetH;
 
@@ -411,6 +622,14 @@ namespace HorseFarm.Player
             Quaternion camRot = Quaternion.Euler(_currentCameraPitch, _currentCameraYaw, 0f);
             Vector3 desiredPos = _smoothedFocusPoint - (camRot * Vector3.forward * targetDist);
             if (desiredPos.y < 0.75f) desiredPos.y = 0.75f;
+
+            // Keep camera comfortably inside the farmhouse interior walls (x in [115.4, 124.6], z in [-3.5, 3.5], y <= 3.7)
+            if (IsInsideHouse)
+            {
+                desiredPos.x = Mathf.Clamp(desiredPos.x, 115.45f, 124.55f);
+                desiredPos.z = Mathf.Clamp(desiredPos.z, -3.55f, 3.55f);
+                desiredPos.y = Mathf.Clamp(desiredPos.y, 0.85f, 3.65f);
+            }
 
             cameraTransform.position = desiredPos;
             cameraTransform.LookAt(_smoothedFocusPoint);

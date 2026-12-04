@@ -63,6 +63,12 @@ namespace HorseFarm.Core
             return kb != null && kb.gKey.wasPressedThisFrame;
         }
 
+        public static bool IsQuickEatPressed()
+        {
+            var kb = Keyboard.current;
+            return kb != null && kb.hKey.wasPressedThisFrame;
+        }
+
         public static bool IsInventoryPressed()
         {
             var kb = Keyboard.current;

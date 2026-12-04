@@ -36,11 +36,14 @@ namespace HorseFarm.Core
 
         public bool IsAnyModalOpen { get; set; }
 
-        // Demo/presentation mode: unlimited gold so all items, horses & upgrades can be showcased easily
+        // Demo/presentation mode: unlimited gold & level so all items, regions, horses & upgrades can be showcased easily
         public bool infiniteGoldDemoMode = true;
         public const int DemoInfiniteGold = 999999;
+        public bool infiniteLevelDemoMode = true;
+        public const int DemoInfiniteLevel = 999;
 
         private float _autoSaveTimer = 25f;
+        private float _playerNeedWarnCooldown;
 
         private void Awake()
         {
@@ -78,6 +81,10 @@ namespace HorseFarm.Core
             {
                 State.gold = DemoInfiniteGold;
             }
+            if (infiniteLevelDemoMode)
+            {
+                ApplyDemoInfiniteLevelUnlocks();
+            }
 
             QuestSystem.EnsureStarterQuestsActive(State, DataManager.Instance);
             SpawnAllHorsesFromState();
@@ -113,6 +120,30 @@ namespace HorseFarm.Core
                 h.TickAI(dt, playerTr, playerRunning, dangerActive, dangerPos);
             }
 
+            // Player personal hunger & thirst progression
+            bool isSleeping = PlayerController.Instance != null && PlayerController.Instance.IsSleeping;
+            float playerNeedScale = isSleeping ? 0.25f : 1.0f;
+            State.playerHunger = Mathf.Clamp(State.playerHunger + (3.2f / 60f) * dt * playerNeedScale, 0f, 100f);
+            State.playerThirst = Mathf.Clamp(State.playerThirst + (4.2f / 60f) * dt * playerNeedScale, 0f, 100f);
+
+            if (!isSleeping)
+            {
+                _playerNeedWarnCooldown -= dt;
+                if (_playerNeedWarnCooldown <= 0f)
+                {
+                    if (State.playerHunger >= 80f)
+                    {
+                        GameEvents.RaiseNotification(DataManager.Instance.Tr("notify_player_hungry_warn"));
+                        _playerNeedWarnCooldown = 40f;
+                    }
+                    else if (State.playerThirst >= 80f)
+                    {
+                        GameEvents.RaiseNotification(DataManager.Instance.Tr("notify_player_thirsty_warn"));
+                        _playerNeedWarnCooldown = 40f;
+                    }
+                }
+            }
+
             _autoSaveTimer -= dt;
             if (_autoSaveTimer <= 0f)
             {
@@ -128,10 +159,12 @@ namespace HorseFarm.Core
             {
                 saveVersion = 1,
                 gold = infiniteGoldDemoMode ? DemoInfiniteGold : startCfg.gold,
-                level = startCfg.level,
+                level = infiniteLevelDemoMode ? DemoInfiniteLevel : startCfg.level,
                 xp = 0,
                 currentRegionId = startCfg.startingRegionId,
                 dayTimeNormalized = 0.375f,
+                playerHunger = 18f,
+                playerThirst = 18f,
                 horseCapacity = startCfg.horseCapacity,
                 inventory = new InventoryData { slots = startCfg.inventorySlots },
                 upgrades = new UpgradesData { barn = 0, storage = 0 }
@@ -144,6 +177,10 @@ namespace HorseFarm.Core
             {
                 InventorySystem.AddItem(State, item.itemId, item.count, DataManager.Instance.Balance.inventory.maxStackSize);
             }
+            InventorySystem.AddItem(State, "item_player_bread", 2, DataManager.Instance.Balance.inventory.maxStackSize);
+
+            if (infiniteLevelDemoMode)
+                ApplyDemoInfiniteLevelUnlocks();
 
             var farmBreed = DataManager.Instance?.GetBreed("breed_farm_horse");
             HorseData mare = EconomySystem.CreateNewHorse(farmBreed, "Papatya", "mare", startCfg.startingHorseTrust);
@@ -275,6 +312,111 @@ namespace HorseFarm.Core
 
             ManurePile pile = obj.GetComponent<ManurePile>() ?? obj.AddComponent<ManurePile>();
             ActiveManurePiles.Add(pile);
+        }
+
+        private void ApplyDemoInfiniteLevelUnlocks()
+        {
+            State.level = DemoInfiniteLevel;
+            if (DataManager.Instance?.Regions?.regions != null)
+            {
+                foreach (var r in DataManager.Instance.Regions.regions)
+                {
+                    if (!State.unlockedRegions.Contains(r.id))
+                        State.unlockedRegions.Add(r.id);
+                }
+            }
+            if (DataManager.Instance?.Breeds?.breeds != null)
+            {
+                foreach (var b in DataManager.Instance.Breeds.breeds)
+                {
+                    if (!State.unlockedBreedIds.Contains(b.id))
+                        State.unlockedBreedIds.Add(b.id);
+                }
+            }
+        }
+
+        // --- Player Personal Needs: Eating Player Food & Drinking from Well ---
+
+        public bool EatPlayerFood(string specificItemId = null)
+        {
+            if (DataManager.Instance == null) return false;
+
+            if (State.playerHunger <= 0.5f)
+            {
+                GameEvents.RaiseNotification(DataManager.Instance.Tr("notify_player_already_full"));
+                return false;
+            }
+
+            string chosenId = specificItemId;
+            if (string.IsNullOrEmpty(chosenId))
+            {
+                // Auto-pick best player_food in inventory, fallback to Fresh Apple
+                ItemConfig best = null;
+                foreach (var item in DataManager.Instance.Items.items)
+                {
+                    if (item.category == "player_food" && InventorySystem.GetItemCount(State, item.id) > 0)
+                    {
+                        if (best == null || item.hungerReduction > best.hungerReduction)
+                            best = item;
+                    }
+                }
+                if (best != null)
+                    chosenId = best.id;
+                else if (InventorySystem.GetItemCount(State, "item_apple") > 0)
+                    chosenId = "item_apple";
+            }
+
+            if (string.IsNullOrEmpty(chosenId) || !InventorySystem.RemoveItem(State, chosenId, 1))
+            {
+                GameEvents.RaiseNotification(DataManager.Instance.Tr("notify_player_missing_food"));
+                return false;
+            }
+
+            var cfg = DataManager.Instance.GetItem(chosenId);
+            float hungerRed = cfg != null ? cfg.hungerReduction : 35f;
+            float thirstRed = cfg != null ? cfg.thirstReduction : 0f;
+
+            State.playerHunger = Mathf.Clamp(State.playerHunger - hungerRed, 0f, 100f);
+            if (thirstRed > 0f)
+                State.playerThirst = Mathf.Clamp(State.playerThirst - thirstRed, 0f, 100f);
+
+            AudioManager.Instance?.PlayChew();
+            string foodName = cfg != null ? DataManager.Instance.Tr(cfg.nameKey) : chosenId;
+            GameEvents.RaiseNotification(DataManager.Instance.Tr("notify_player_ate_food", foodName, Mathf.RoundToInt(hungerRed)));
+
+            if (PlayerController.Instance != null)
+            {
+                GameEvents.RaiseWorldFeedback(PlayerController.Instance.transform.position + Vector3.up * 2.15f,
+                    $"🍞 -{Mathf.RoundToInt(hungerRed)} Açlık!", new Color(0.45f, 0.95f, 0.45f));
+            }
+
+            GameEvents.RaiseInventoryChanged();
+            SaveManager.Save(State);
+            return true;
+        }
+
+        public bool DrinkFromWaterWell()
+        {
+            if (DataManager.Instance == null) return false;
+
+            if (State.playerThirst <= 0.5f)
+            {
+                GameEvents.RaiseNotification(DataManager.Instance.Tr("notify_player_not_thirsty"));
+                return false;
+            }
+
+            State.playerThirst = 0f;
+            AudioManager.Instance?.PlayDrink();
+            GameEvents.RaiseNotification(DataManager.Instance.Tr("notify_player_drank_well"));
+
+            if (PlayerController.Instance != null)
+            {
+                GameEvents.RaiseWorldFeedback(PlayerController.Instance.transform.position + Vector3.up * 2.15f,
+                    "💧 Susuzluk Giderildi!", new Color(0.32f, 0.80f, 1.0f));
+            }
+
+            SaveManager.Save(State);
+            return true;
         }
 
         // --- Care Actions: Multi-Feed, Apple Bonus, Water, Groom, Heal ---

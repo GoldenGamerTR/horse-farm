@@ -11,6 +11,7 @@ namespace HorseFarm.World
         public Light directionalLight;
         public float dayLengthSeconds = 300f; // 5 minutes per full 24h day
         [Range(0f, 1f)] public float normalizedTime = 0.375f; // 09:00 AM
+        public float timeScaleMultiplier = 1f;
 
         public List<Light> nightLanternLights = new List<Light>();
 
@@ -71,7 +72,7 @@ namespace HorseFarm.World
 
             if (dayLengthSeconds > 1f)
             {
-                normalizedTime = Mathf.Repeat(normalizedTime + (Time.deltaTime / dayLengthSeconds), 1f);
+                normalizedTime = Mathf.Repeat(normalizedTime + (Time.deltaTime * Mathf.Max(0.1f, timeScaleMultiplier) / dayLengthSeconds), 1f);
                 if (GameManager.Instance?.State != null)
                     GameManager.Instance.State.dayTimeNormalized = normalizedTime;
             }

@@ -1,5 +1,6 @@
 using UnityEngine;
 using HorseFarm.Core;
+using HorseFarm.Player;
 
 namespace HorseFarm.World
 {
@@ -16,7 +17,24 @@ namespace HorseFarm.World
 
         public void Interact()
         {
-            GameEvents.RaiseOpenStationMenu(stationType);
+            switch (stationType)
+            {
+                case StationType.WaterWell:
+                    GameManager.Instance?.DrinkFromWaterWell();
+                    break;
+                case StationType.HouseEntrance:
+                    PlayerController.Instance?.EnterFarmhouse();
+                    break;
+                case StationType.HouseExit:
+                    PlayerController.Instance?.ExitFarmhouse();
+                    break;
+                case StationType.Bed:
+                    PlayerController.Instance?.StartSleepingAtBed(transform);
+                    break;
+                default:
+                    GameEvents.RaiseOpenStationMenu(stationType);
+                    break;
+            }
         }
     }
 }

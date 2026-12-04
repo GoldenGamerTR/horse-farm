@@ -53,6 +53,12 @@ namespace HorseFarm.Player
             if (player == null) return;
 
             bool menuOpen = GameManager.Instance.IsAnyModalOpen;
+            if (player.IsSleeping)
+            {
+                HasInteractable = false;
+                if (_highlightRing != null) _highlightRing.gameObject.SetActive(false);
+                return;
+            }
 
             // [R] Mount / Dismount shortcut
             if (!menuOpen && GameInput.IsMountPressed())

@@ -164,6 +164,50 @@
       "trustGain": 8,
       "price": 35,
       "requiredRegionId": "region_hidden_oasis"
+    },
+    {
+      "id": "item_player_bread",
+      "nameKey": "item_player_bread_name",
+      "descKey": "item_player_bread_desc",
+      "category": "player_food",
+      "hungerReduction": 35,
+      "thirstReduction": 0,
+      "trustGain": 0,
+      "price": 10,
+      "requiredRegionId": "region_starter_farm"
+    },
+    {
+      "id": "item_player_cheese",
+      "nameKey": "item_player_cheese_name",
+      "descKey": "item_player_cheese_desc",
+      "category": "player_food",
+      "hungerReduction": 50,
+      "thirstReduction": 0,
+      "trustGain": 0,
+      "price": 16,
+      "requiredRegionId": "region_starter_farm"
+    },
+    {
+      "id": "item_player_soup",
+      "nameKey": "item_player_soup_name",
+      "descKey": "item_player_soup_desc",
+      "category": "player_food",
+      "hungerReduction": 65,
+      "thirstReduction": 25,
+      "trustGain": 0,
+      "price": 22,
+      "requiredRegionId": "region_starter_farm"
+    },
+    {
+      "id": "item_player_pie",
+      "nameKey": "item_player_pie_name",
+      "descKey": "item_player_pie_desc",
+      "category": "player_food",
+      "hungerReduction": 85,
+      "thirstReduction": 10,
+      "trustGain": 0,
+      "price": 30,
+      "requiredRegionId": "region_starter_farm"
     }
   ]
 }

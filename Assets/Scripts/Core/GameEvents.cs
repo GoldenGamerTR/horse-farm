@@ -10,7 +10,11 @@ namespace HorseFarm.Core
         Market,
         BarnUpgrade,
         RegionGate,
-        QuestBoard
+        QuestBoard,
+        WaterWell,
+        HouseEntrance,
+        HouseExit,
+        Bed
     }
 
     public static class GameEvents

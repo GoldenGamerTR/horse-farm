@@ -331,6 +331,8 @@ namespace HorseFarm.Core
         public int xp = 0;
         public string currentRegionId = "region_starter_farm";
         public float dayTimeNormalized = 0.375f; // 09:00 AM start
+        public float playerHunger = 15f; // 0 = tok, 100 = çok aç
+        public float playerThirst = 15f; // 0 = susuz değil, 100 = çok susuz
         public InventoryData inventory = new InventoryData();
         public int horseCapacity = 2;
         public List<HorseData> horses = new List<HorseData>();

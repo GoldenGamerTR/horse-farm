@@ -306,6 +306,11 @@ namespace HorseFarm.UI
             DrawBottomLeftNearbyHorseHUD();
             DrawBottomControlsBar();
 
+            if (PlayerController.Instance != null && PlayerController.Instance.IsSleeping)
+            {
+                DrawSleepOverlay();
+            }
+
             if (_dangerActive)
             {
                 DrawDangerBanner();
@@ -432,8 +437,8 @@ namespace HorseFarm.UI
             var st = GameManager.Instance.State;
             var dm = DataManager.Instance;
 
-            float w = 390f;
-            float h = 212f;
+            float w = 396f;
+            float h = 266f;
             Rect r = new Rect(Screen.width - w - 16f, 16f, w, h);
             DrawFramedBox(r, _texHudCardBg, _texHudBorder, 2.5f);
 
@@ -447,19 +452,44 @@ namespace HorseFarm.UI
             string goldText = GameManager.Instance.infiniteGoldDemoMode
                 ? "∞ Altın"
                 : dm.Tr("hud_gold", st.gold);
-            GUI.Label(new Rect(x + 32f, y - 1f, 145f, 28f), goldText, _styleGoldBig);
+            GUI.Label(new Rect(x + 32f, y - 1f, 140f, 28f), goldText, _styleGoldBig);
 
             string title = dm.GetPlayerTitle(st.level);
-            GUI.DrawTexture(new Rect(x + 178f, y + 1f, 24f, 24f), HudIconFactory.Star);
-            GUI.Label(new Rect(x + 206f, y, 160f, 26f), dm.Tr("hud_level", st.level, title), _styleTitle);
+            string levelText = GameManager.Instance.infiniteLevelDemoMode
+                ? $"Sv. ∞ {title}"
+                : dm.Tr("hud_level", st.level, title);
+            GUI.DrawTexture(new Rect(x + 174f, y + 1f, 24f, 24f), HudIconFactory.Star);
+            GUI.Label(new Rect(x + 202f, y, 170f, 26f), levelText, _styleTitle);
 
-            y += 34f;
+            y += 32f;
 
             // Row 2: XP Progress Bar
-            int reqXp = EconomySystem.GetRequiredXpForLevel(st.level);
-            DrawProgressBar(new Rect(x, y, innerW, 22f), st.xp / (float)reqXp, _texBlue, dm.Tr("hud_xp", st.xp, reqXp));
+            if (GameManager.Instance.infiniteLevelDemoMode)
+            {
+                DrawProgressBar(new Rect(x, y, innerW, 20f), 1f, _texBlue, "XP: ∞ (Tüm Bölgeler & Irklar Açık)");
+            }
+            else
+            {
+                int reqXp = EconomySystem.GetRequiredXpForLevel(st.level);
+                DrawProgressBar(new Rect(x, y, innerW, 20f), st.xp / (float)reqXp, _texBlue, dm.Tr("hud_xp", st.xp, reqXp));
+            }
 
-            y += 30f;
+            y += 26f;
+
+            // Row 2B: Player Personal Hunger & Thirst Bars
+            GUI.DrawTexture(new Rect(x, y, 20f, 20f), HudIconFactory.Apple);
+            DrawProgressBar(new Rect(x + 26f, y, innerW - 26f, 20f), st.playerHunger / 100f,
+                st.playerHunger >= 75f ? _texRed : _texGold,
+                $"Karakter Açlık: {Mathf.RoundToInt(st.playerHunger)} / 100  ([H] Ye)");
+
+            y += 24f;
+
+            GUI.DrawTexture(new Rect(x, y, 20f, 20f), HudIconFactory.Water);
+            DrawProgressBar(new Rect(x + 26f, y, innerW - 26f, 20f), st.playerThirst / 100f,
+                st.playerThirst >= 75f ? _texRed : _texBlue,
+                $"Karakter Susuzluk: {Mathf.RoundToInt(st.playerThirst)} / 100  (Kuyudan İç)");
+
+            y += 28f;
 
             // Row 3: Clock + Day/Night Icon (left) & Horse Capacity (right)
             bool isNight = DayNightCycleManager.Instance != null && DayNightCycleManager.Instance.IsNight;
@@ -471,13 +501,15 @@ namespace HorseFarm.UI
             GUI.Label(new Rect(x + 28f, y, 165f, 22f), clockStr, _styleTitle);
 
             GUI.DrawTexture(new Rect(x + 200f, y, 22f, 22f), HudIconFactory.Horse);
-            GUI.Label(new Rect(x + 228f, y, 130f, 22f), dm.Tr("hud_capacity", st.horses.Count, st.horseCapacity), _styleTitle);
+            GUI.Label(new Rect(x + 228f, y, 136f, 22f), dm.Tr("hud_capacity", st.horses.Count, st.horseCapacity), _styleTitle);
 
-            y += 28f;
+            y += 26f;
 
             // Row 4: Current Region + Apple/Medicine Quick Count
             var reg = dm.GetRegion(st.currentRegionId);
-            string regName = reg != null ? dm.Tr(reg.nameKey) : st.currentRegionId;
+            string regName = (PlayerController.Instance != null && PlayerController.Instance.IsInsideHouse)
+                ? "Çiftlik Evi (İçeri)"
+                : (reg != null ? dm.Tr(reg.nameKey) : st.currentRegionId);
             GUI.DrawTexture(new Rect(x, y, 20f, 20f), HudIconFactory.Region);
             GUI.Label(new Rect(x + 26f, y, 175f, 22f), regName, _styleBody);
 
@@ -488,7 +520,7 @@ namespace HorseFarm.UI
             GUI.DrawTexture(new Rect(x + 282f, y, 20f, 20f), HudIconFactory.Medicine);
             GUI.Label(new Rect(x + 306f, y, 56f, 22f), $"x{medCount}", _styleTitle);
 
-            y += 32f;
+            y += 30f;
 
             // Row 5: 4 Icon Buttons (Inventory, Quests, Barn, Regions)
             float btnW = (innerW - 18f) / 4f;
@@ -633,6 +665,27 @@ namespace HorseFarm.UI
             GUILayout.EndHorizontal();
         }
 
+        private void DrawSleepOverlay()
+        {
+            Color prev = GUI.color;
+            GUI.color = new Color(0.02f, 0.04f, 0.10f, 0.52f);
+            GUI.DrawTexture(new Rect(0f, 0f, Screen.width, Screen.height), Texture2D.whiteTexture);
+            GUI.color = prev;
+
+            string clockStr = DayNightCycleManager.Instance != null
+                ? $"{DayNightCycleManager.Instance.GetFormattedTime()} ({DataManager.Instance.Tr(DayNightCycleManager.Instance.GetPeriodKey())})"
+                : "Gece";
+
+            Rect box = new Rect(Screen.width * 0.5f - 240f, Screen.height * 0.5f - 65f, 480f, 120f);
+            DrawFramedBox(box, _texHudCardBg, _texHudBorder, 2.5f);
+            GUI.Label(new Rect(box.x + 16f, box.y + 14f, box.width - 32f, 34f),
+                $"💤 Yatağında Uyuyorsun...  Saat: {clockStr}", _styleToast);
+            GUI.Label(new Rect(box.x + 16f, box.y + 52f, box.width - 32f, 26f),
+                "Gece kurt veya hırsız saldırırsa uykundan uyanırsın!", _stylePopup);
+            GUI.Label(new Rect(box.x + 16f, box.y + 84f, box.width - 32f, 24f),
+                "[E] veya [ESC] tuşuna basarak uyanabilirsin", _styleSmall);
+        }
+
         private void DrawDangerBanner()
         {
             Rect r = new Rect(Screen.width * 0.5f - 330f, 16f, 660f, 54f);
@@ -641,6 +694,13 @@ namespace HorseFarm.UI
             string key = _dangerType == "thief" ? "danger_thief_banner" : "danger_alert_banner";
             string txt = DataManager.Instance.Tr(key, _dangerName, Mathf.RoundToInt(_dangerDist), _dangerScreams, _dangerReqScreams);
             GUI.Label(new Rect(r.x + 48f, r.y + 4f, r.width - 56f, 46f), txt, _styleToast);
+
+            if (PlayerController.Instance != null && PlayerController.Instance.IsInsideHouse)
+            {
+                Rect sub = new Rect(Screen.width * 0.5f - 250f, 76f, 500f, 34f);
+                DrawFramedBox(sub, _texRed, _texHudBorder, 2f);
+                GUI.Label(sub, "🚪 ÇİFTLİKTE SALDIRI VAR! Hemen kapıdan [E] dışarı çık!", _styleToast);
+            }
         }
 
         private void DrawBottomControlsBar()
@@ -694,6 +754,7 @@ namespace HorseFarm.UI
             GUILayout.Label(dm.Tr("menu_inventory_title", used, st.inventory.slots), _styleHeader);
             GUILayout.Space(8f);
 
+            bool playerFull = st.playerHunger <= 0.5f;
             _scrollPos = GUILayout.BeginScrollView(_scrollPos, GUILayout.Height(400f));
             for (int i = 0; i < st.inventory.items.Count; i++)
             {
@@ -701,6 +762,7 @@ namespace HorseFarm.UI
                 var cfg = dm.GetItem(stack.itemId);
                 string iName = cfg != null ? dm.Tr(cfg.nameKey) : stack.itemId;
                 string iDesc = cfg != null ? dm.Tr(cfg.descKey) : "";
+                bool edibleByPlayer = cfg != null && (cfg.category == "player_food" || cfg.id == "item_apple");
 
                 GUILayout.BeginVertical(_styleTag);
                 GUILayout.BeginHorizontal();
@@ -710,6 +772,17 @@ namespace HorseFarm.UI
                 GUILayout.Label($"{iName}  x{stack.count} / {dm.Balance.inventory.maxStackSize}", _styleTitle);
                 GUILayout.Label(iDesc, _styleSmall);
                 GUILayout.EndVertical();
+                GUILayout.FlexibleSpace();
+                if (edibleByPlayer)
+                {
+                    GUI.enabled = !playerFull;
+                    if (GUILayout.Button(playerFull ? "Tok ✓" : "Ye", _styleButton, GUILayout.Width(90f), GUILayout.Height(28f)))
+                    {
+                        GameManager.Instance.EatPlayerFood(stack.itemId);
+                        break;
+                    }
+                    GUI.enabled = true;
+                }
                 GUILayout.EndHorizontal();
                 GUILayout.EndVertical();
                 GUILayout.Space(4f);
@@ -720,6 +793,7 @@ namespace HorseFarm.UI
         private Texture2D GetIconForItem(ItemConfig cfg)
         {
             if (cfg == null) return HudIconFactory.Bag;
+            if (cfg.category == "player_food") return HudIconFactory.Apple;
             if (cfg.id == "item_apple" || cfg.id == "item_fruits") return HudIconFactory.Apple;
             if (cfg.category == "water") return HudIconFactory.Water;
             if (cfg.category == "groom") return HudIconFactory.Heart;
@@ -738,18 +812,25 @@ namespace HorseFarm.UI
             GUILayout.BeginHorizontal();
             if (GUILayout.Button(dm.Tr("menu_merchant_items_tab"), _styleButton, GUILayout.Height(32f)))
                 _merchantTab = 0;
-            if (GUILayout.Button(dm.Tr("menu_merchant_horses_tab"), _styleButton, GUILayout.Height(32f)))
+            if (GUILayout.Button(dm.Tr("menu_merchant_player_food_tab"), _styleButton, GUILayout.Height(32f)))
                 _merchantTab = 1;
+            if (GUILayout.Button(dm.Tr("menu_merchant_horses_tab"), _styleButton, GUILayout.Height(32f)))
+                _merchantTab = 2;
             GUILayout.EndHorizontal();
             GUILayout.Space(8f);
 
             _scrollPos = GUILayout.BeginScrollView(_scrollPos, GUILayout.Height(365f));
 
-            if (_merchantTab == 0)
+            if (_merchantTab == 0 || _merchantTab == 1)
             {
+                bool showPlayerFoodOnly = (_merchantTab == 1);
                 foreach (var item in dm.Items.items)
                 {
-                    bool regionUnlocked = string.IsNullOrEmpty(item.requiredRegionId)
+                    bool isPlayerFood = item.category == "player_food";
+                    if (showPlayerFoodOnly != isPlayerFood) continue;
+
+                    bool regionUnlocked = GameManager.Instance.infiniteLevelDemoMode
+                        || string.IsNullOrEmpty(item.requiredRegionId)
                         || st.unlockedRegions.Contains(item.requiredRegionId)
                         || st.currentRegionId == "region_legend_summit";
 

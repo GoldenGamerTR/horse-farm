@@ -33,11 +33,12 @@ namespace HorseFarm.EditorTools
         {
             UpgradeAllMaterialsToURP();
 
-            AnimationClip slowRunClip = ConfigureSlowRunHumanoidClip();
-            AnimatorController cowboyAc = CreateCowboyAnimatorController(slowRunClip);
+            AnimationClip slowRunClip = ConfigureHumanoidFbxClip("Assets/Slow Run.fbx");
+            AnimationClip breathingIdleClip = ConfigureHumanoidFbxClip("Assets/Breathing Idle.fbx");
+            AnimatorController cowboyAc = CreateCowboyAnimatorController(slowRunClip, breathingIdleClip);
             AnimatorController horseAc = CreateHorseAnimatorController();
             GameObject wolfConfiguredPrefab = CreateConfiguredWolfPrefab();
-            GameObject thiefConfiguredPrefab = CreateConfiguredThiefPrefab(slowRunClip);
+            GameObject thiefConfiguredPrefab = CreateConfiguredThiefPrefab(slowRunClip, breathingIdleClip);
 
             Scene scene = EditorSceneManager.OpenScene("Assets/Scenes/SampleScene.unity", OpenSceneMode.Single);
 
@@ -230,10 +231,9 @@ namespace HorseFarm.EditorTools
             }
         }
 
-        // --- Configure User's "Assets/Slow Run.fbx" as Humanoid Looping In-Place Clip ---
-        private static AnimationClip ConfigureSlowRunHumanoidClip()
+        // --- Configure Humanoid Looping In-Place Clip (Slow Run.fbx, Breathing Idle.fbx, etc.) ---
+        private static AnimationClip ConfigureHumanoidFbxClip(string fbxPath)
         {
-            string fbxPath = "Assets/Slow Run.fbx";
             ModelImporter importer = AssetImporter.GetAtPath(fbxPath) as ModelImporter;
             if (importer != null)
             {
@@ -278,13 +278,14 @@ namespace HorseFarm.EditorTools
             return LoadClipFromFbx(fbxPath);
         }
 
-        // --- Create Humanoid Cowboy Animator using "Slow Run" for Walk & Fast Run + Relaxed Idle & Riding ---
-        private static AnimatorController CreateCowboyAnimatorController(AnimationClip slowRunClip)
+        // --- Create Humanoid Cowboy Animator using "Breathing Idle" & "Slow Run" + Riding & Scream ---
+        private static AnimatorController CreateCowboyAnimatorController(AnimationClip slowRunClip, AnimationClip breathingIdleClip)
         {
             if (!AssetDatabase.IsValidFolder("Assets/Animations"))
                 AssetDatabase.CreateFolder("Assets", "Animations");
 
-            AnimationClip idleClip = CreateHumanoidPoseClip("Assets/Animations/CowboyIdle.anim", true, false, false);
+            AnimationClip fallbackIdleClip = CreateHumanoidPoseClip("Assets/Animations/CowboyIdle.anim", true, false, false);
+            AnimationClip idleClip = breathingIdleClip != null ? breathingIdleClip : fallbackIdleClip;
             AnimationClip rideClip = CreateHumanoidPoseClip("Assets/Animations/CowboyRide.anim", true, true, false);
             AnimationClip screamClip = CreateHumanoidPoseClip("Assets/Animations/CowboyScream.anim", false, false, true);
 
@@ -734,7 +735,7 @@ namespace HorseFarm.EditorTools
             return savedPrefab;
         }
 
-        private static GameObject CreateConfiguredThiefPrefab(AnimationClip slowRunClip)
+        private static GameObject CreateConfiguredThiefPrefab(AnimationClip slowRunClip, AnimationClip breathingIdleClip)
         {
             if (!AssetDatabase.IsValidFolder("Assets/Animations"))
                 AssetDatabase.CreateFolder("Assets", "Animations");
@@ -762,7 +763,9 @@ namespace HorseFarm.EditorTools
             AnimatorController thiefAc = AnimatorController.CreateAnimatorControllerAtPath(thiefAcPath);
             thiefAc.AddParameter("Speed", AnimatorControllerParameterType.Float);
 
-            AnimationClip idleClip = AssetDatabase.LoadAssetAtPath<AnimationClip>("Assets/Animations/CowboyIdle.anim");
+            AnimationClip idleClip = breathingIdleClip != null
+                ? breathingIdleClip
+                : AssetDatabase.LoadAssetAtPath<AnimationClip>("Assets/Animations/CowboyIdle.anim");
             AnimatorStateMachine sm = thiefAc.layers[0].stateMachine;
             AnimatorState stRun = sm.AddState("Run");
             stRun.motion = slowRunClip != null ? slowRunClip : idleClip;
@@ -911,7 +914,17 @@ namespace HorseFarm.EditorTools
             }
 
             // 3. Farm Buildings & Courtyard Life
-            PlacePrefab("Assets/PolygonFarm/Prefabs/Buildings/SM_Bld_Farmhouse_01.prefab", worldRoot.transform, new Vector3(-26f, 0f, 15f), new Vector3(0f, 125f, 0f), Vector3.one, true);
+            GameObject farmhouse = PlacePrefab("Assets/PolygonFarm/Prefabs/Buildings/SM_Bld_Farmhouse_01.prefab", worldRoot.transform, new Vector3(-26f, 0f, 15f), new Vector3(0f, 125f, 0f), Vector3.one, true);
+            if (farmhouse != null)
+            {
+                farmhouse.name = "Farmhouse_Home";
+                GameObject doorTrigger = new GameObject("HouseEntrancePoint");
+                doorTrigger.transform.SetParent(farmhouse.transform);
+                doorTrigger.transform.position = new Vector3(-22.2f, 0f, 12.2f);
+                var houseSt = doorTrigger.AddComponent<InteractableStation>();
+                houseSt.stationType = StationType.HouseEntrance;
+                houseSt.promptKey = "prompt_enter_house";
+            }
             PlacePrefab("Assets/PolygonFarm/Prefabs/Buildings/SM_Bld_Garage_01.prefab", worldRoot.transform, new Vector3(-29f, 0f, -1f), new Vector3(0f, 90f, 0f), Vector3.one, true);
             PlacePrefab("Assets/PolygonFarm/Prefabs/Buildings/SM_Bld_Greenhouse_01.prefab", worldRoot.transform, new Vector3(26f, 0f, -4f), new Vector3(0f, -90f, 0f), Vector3.one, true);
             PlacePrefab("Assets/PolygonFarm/Prefabs/Buildings/SM_Bld_Silo_Small_01.prefab", worldRoot.transform, new Vector3(11.5f, 0f, 21f), Vector3.zero, Vector3.one * 1.15f, true);
@@ -919,15 +932,32 @@ namespace HorseFarm.EditorTools
             PlacePrefab("Assets/PolygonFarm/Prefabs/Buildings/SM_Bld_WaterTower_01.prefab", worldRoot.transform, new Vector3(-14f, 0f, 23f), Vector3.zero, Vector3.one, true);
             PlacePrefab("Assets/PolygonFarm/Prefabs/Props/SM_Prop_Windmill_01.prefab", worldRoot.transform, new Vector3(25f, 0f, 15f), new Vector3(0f, -35f, 0f), Vector3.one, true);
             PlacePrefab("Assets/PolygonFarm/Prefabs/Buildings/SM_Bld_Shelter_01.prefab", worldRoot.transform, new Vector3(-21f, 0f, 5f), new Vector3(0f, 90f, 0f), Vector3.one, true);
-            PlacePrefab("Assets/PolygonFarm/Prefabs/Props/SM_Prop_Well_01.prefab", worldRoot.transform, new Vector3(-19.5f, 0f, -6f), Vector3.zero, Vector3.one, true);
+
+            // Interactive Water Well right beside our Farmhouse (+ secondary yard well also drinkable!)
+            GameObject houseWell = PlacePrefab("Assets/PolygonFarm/Prefabs/Props/SM_Prop_Well_01.prefab", worldRoot.transform, new Vector3(-19.4f, 0f, 9.6f), new Vector3(0f, 25f, 0f), Vector3.one, true);
+            if (houseWell != null)
+            {
+                houseWell.name = "Station_HouseWaterWell";
+                var wSt = houseWell.AddComponent<InteractableStation>();
+                wSt.stationType = StationType.WaterWell;
+                wSt.promptKey = "prompt_water_well";
+            }
+            GameObject yardWell = PlacePrefab("Assets/PolygonFarm/Prefabs/Props/SM_Prop_Well_01.prefab", worldRoot.transform, new Vector3(-19.5f, 0f, -6f), Vector3.zero, Vector3.one, true);
+            if (yardWell != null)
+            {
+                yardWell.name = "Station_YardWaterWell";
+                var wSt2 = yardWell.AddComponent<InteractableStation>();
+                wSt2.stationType = StationType.WaterWell;
+                wSt2.promptKey = "prompt_water_well";
+            }
             PlacePrefab("Assets/PolygonFarm/Prefabs/Props/SM_Prop_Chicken_Coop_01.prefab", worldRoot.transform, new Vector3(-20f, 0f, 19f), new Vector3(0f, 40f, 0f), Vector3.one, true);
 
             // Vehicles & Yard Props
             PlacePrefab("Assets/PolygonFarm/Prefabs/Vehicles/SM_Veh_Tractor_01.prefab", worldRoot.transform, new Vector3(-22f, 0f, -15f), new Vector3(0f, 45f, 0f), Vector3.one, true);
             PlacePrefab("Assets/PolygonFarm/Prefabs/Vehicles/SM_Veh_Pickup_01.prefab", worldRoot.transform, new Vector3(19f, 0f, -16f), new Vector3(0f, -35f, 0f), Vector3.one, true);
             PlacePrefab("Assets/PolygonFarm/Prefabs/Props/SM_Prop_Wheelbarrow_01.prefab", worldRoot.transform, new Vector3(-17.5f, 0f, -11.5f), new Vector3(0f, 30f, 0f), Vector3.one, true);
-            PlacePrefab("Assets/PolygonFarm/Prefabs/Props/SM_Prop_Wood_Stack_01.prefab", worldRoot.transform, new Vector3(-18.5f, 0f, 11f), new Vector3(0f, 90f, 0f), Vector3.one, true);
-            PlacePrefab("Assets/PolygonFarm/Prefabs/Props/SM_Prop_Wood_Stack_02.prefab", worldRoot.transform, new Vector3(-18.5f, 0f, 13.5f), new Vector3(0f, 85f, 0f), Vector3.one, true);
+            PlacePrefab("Assets/PolygonFarm/Prefabs/Props/SM_Prop_Wood_Stack_01.prefab", worldRoot.transform, new Vector3(-18.5f, 0f, 15.2f), new Vector3(0f, 90f, 0f), Vector3.one, true);
+            PlacePrefab("Assets/PolygonFarm/Prefabs/Props/SM_Prop_Wood_Stack_02.prefab", worldRoot.transform, new Vector3(-18.5f, 0f, 17.5f), new Vector3(0f, 85f, 0f), Vector3.one, true);
             PlacePrefab("Assets/PolygonFarm/Prefabs/Props/SM_Prop_Barrel_01.prefab", worldRoot.transform, new Vector3(17.5f, 0f, 10f), Vector3.zero, Vector3.one, true);
             PlacePrefab("Assets/PolygonFarm/Prefabs/Props/SM_Prop_Barrel_02.prefab", worldRoot.transform, new Vector3(18.5f, 0f, 11.2f), new Vector3(0f, 40f, 0f), Vector3.one, true);
             PlacePrefab("Assets/PolygonFarm/Prefabs/Props/SM_Prop_Crate_01.prefab", worldRoot.transform, new Vector3(17.5f, 0f, 12.2f), new Vector3(0f, 15f, 0f), Vector3.one, true);
@@ -983,7 +1013,155 @@ namespace HorseFarm.EditorTools
             // 10. Warm Farm Lanterns for Nighttime visibility
             BuildNightLanterns(worldRoot.transform, nightLanterns);
 
+            // 11. Cozy Enterable Farmhouse Interior (with Bed, Furniture, Lanterns & Exit Door)
+            BuildFarmhouseInterior(worldRoot.transform);
+
             return groundRend;
+        }
+
+        private static void BuildFarmhouseInterior(Transform parent)
+        {
+            GameObject interior = new GameObject("FarmhouseInterior");
+            interior.transform.SetParent(parent);
+
+            Vector3 origin = new Vector3(120f, 0f, 0f);
+            float roomW = 10f;
+            float roomD = 8f;
+            float roomH = 4.2f;
+
+            Material woodFloorMat = CreateOrLoadInteriorMaterial("Assets/Animations/InteriorWoodFloorMat.mat", new Color(0.42f, 0.27f, 0.16f), 0.18f);
+            Material wallMat = CreateOrLoadInteriorMaterial("Assets/Animations/InteriorWallMat.mat", new Color(0.84f, 0.77f, 0.65f), 0.08f);
+            Material beamMat = CreateOrLoadInteriorMaterial("Assets/Animations/InteriorBeamMat.mat", new Color(0.28f, 0.17f, 0.10f), 0.15f);
+            Material rugMat = CreateOrLoadInteriorMaterial("Assets/Animations/InteriorRugMat.mat", new Color(0.62f, 0.18f, 0.16f), 0.05f);
+            Material doorMat = CreateOrLoadInteriorMaterial("Assets/Animations/InteriorDoorMat.mat", new Color(0.36f, 0.21f, 0.11f), 0.20f);
+            Material windowMat = CreateOrLoadInteriorMaterial("Assets/Animations/InteriorWindowMat.mat", new Color(0.82f, 0.92f, 1.0f), 0.65f, new Color(0.45f, 0.52f, 0.62f));
+
+            // Floor & Ceiling
+            CreateInteriorBox("Floor", interior.transform, origin + new Vector3(0f, -0.1f, 0f), new Vector3(roomW + 0.4f, 0.2f, roomD + 0.4f), woodFloorMat, true);
+            CreateInteriorBox("Ceiling", interior.transform, origin + new Vector3(0f, roomH + 0.1f, 0f), new Vector3(roomW + 0.4f, 0.2f, roomD + 0.4f), beamMat, true);
+
+            // 4 Solid Enclosure Walls
+            CreateInteriorBox("WallNorth", interior.transform, origin + new Vector3(0f, roomH * 0.5f, roomD * 0.5f), new Vector3(roomW, roomH, 0.25f), wallMat, true);
+            CreateInteriorBox("WallSouth", interior.transform, origin + new Vector3(0f, roomH * 0.5f, -roomD * 0.5f), new Vector3(roomW, roomH, 0.25f), wallMat, true);
+            CreateInteriorBox("WallWest", interior.transform, origin + new Vector3(-roomW * 0.5f, roomH * 0.5f, 0f), new Vector3(0.25f, roomH, roomD), wallMat, true);
+            CreateInteriorBox("WallEast", interior.transform, origin + new Vector3(roomW * 0.5f, roomH * 0.5f, 0f), new Vector3(0.25f, roomH, roomD), wallMat, true);
+
+            // Decorative Wooden Ceiling Beams & Baseboards
+            for (int i = -1; i <= 1; i++)
+            {
+                CreateInteriorBox($"RoofBeam_{i}", interior.transform, origin + new Vector3(i * 3.2f, roomH - 0.15f, 0f), new Vector3(0.26f, 0.26f, roomD), beamMat, false);
+            }
+            CreateInteriorBox("BaseboardNorth", interior.transform, origin + new Vector3(0f, 0.14f, roomD * 0.5f - 0.14f), new Vector3(roomW, 0.28f, 0.08f), beamMat, false);
+            CreateInteriorBox("BaseboardSouth", interior.transform, origin + new Vector3(0f, 0.14f, -roomD * 0.5f + 0.14f), new Vector3(roomW, 0.28f, 0.08f), beamMat, false);
+            CreateInteriorBox("BaseboardWest", interior.transform, origin + new Vector3(-roomW * 0.5f + 0.14f, 0.14f, 0f), new Vector3(0.08f, 0.28f, roomD), beamMat, false);
+            CreateInteriorBox("BaseboardEast", interior.transform, origin + new Vector3(roomW * 0.5f - 0.14f, 0.14f, 0f), new Vector3(0.08f, 0.28f, roomD), beamMat, false);
+
+            // Cozy Center Rug
+            CreateInteriorBox("CenterRug", interior.transform, origin + new Vector3(0.2f, 0.015f, -0.1f), new Vector3(3.8f, 0.03f, 2.8f), rugMat, false);
+
+            // Glowing Rustic Window on North Wall
+            CreateInteriorBox("WindowFrame", interior.transform, origin + new Vector3(0.5f, 2.1f, roomD * 0.5f - 0.14f), new Vector3(2.2f, 1.55f, 0.12f), beamMat, false);
+            CreateInteriorBox("WindowGlass", interior.transform, origin + new Vector3(0.5f, 2.1f, roomD * 0.5f - 0.17f), new Vector3(1.9f, 1.25f, 0.06f), windowMat, false);
+
+            // Exit Door on South Wall with InteractableStation (StationType.HouseExit)
+            CreateInteriorBox("ExitDoorFrame", interior.transform, origin + new Vector3(0f, 1.25f, -roomD * 0.5f + 0.14f), new Vector3(1.65f, 2.5f, 0.16f), beamMat, false);
+            GameObject doorLeaf = CreateInteriorBox("ExitDoorLeaf", interior.transform, origin + new Vector3(0f, 1.20f, -roomD * 0.5f + 0.18f), new Vector3(1.38f, 2.35f, 0.10f), doorMat, false);
+            if (doorLeaf != null)
+            {
+                GameObject exitTrigger = new GameObject("HouseExitPoint");
+                exitTrigger.transform.SetParent(interior.transform);
+                exitTrigger.transform.position = origin + new Vector3(0f, 0f, -3.25f);
+                var exitSt = exitTrigger.AddComponent<InteractableStation>();
+                exitSt.stationType = StationType.HouseExit;
+                exitSt.promptKey = "prompt_exit_house";
+            }
+
+            // Real PolygonFarm Bed (Interactive Sleep Station!)
+            GameObject bed = PlacePrefab("Assets/PolygonFarm/Prefabs/Props/SM_Prop_Bed_01.prefab",
+                interior.transform, origin + new Vector3(-2.8f, 0f, 2.2f), new Vector3(0f, 90f, 0f), Vector3.one * 1.15f, true);
+            if (bed != null)
+            {
+                bed.name = "Station_FarmhouseBed";
+                var bedSt = bed.AddComponent<InteractableStation>();
+                bedSt.stationType = StationType.Bed;
+                bedSt.promptKey = "prompt_bed_sleep";
+            }
+
+            // Cozy Farmhouse Furniture (Table, Chairs, Rocking Chair, Crates, Barrels, Apple Box, Pot)
+            PlacePrefab("Assets/PolygonFarm/Prefabs/Props/SM_Prop_Table_01.prefab",
+                interior.transform, origin + new Vector3(2.6f, 0f, 1.8f), new Vector3(0f, 0f, 0f), Vector3.one, true);
+            PlacePrefab("Assets/PolygonFarm/Prefabs/Props/SM_Prop_Chair_01.prefab",
+                interior.transform, origin + new Vector3(1.5f, 0f, 1.8f), new Vector3(0f, 90f, 0f), Vector3.one, true);
+            PlacePrefab("Assets/PolygonFarm/Prefabs/Props/SM_Prop_Chair_01.prefab",
+                interior.transform, origin + new Vector3(3.6f, 0f, 1.8f), new Vector3(0f, -90f, 0f), Vector3.one, true);
+            PlacePrefab("Assets/PolygonFarm/Prefabs/Props/SM_Prop_Pot_01.prefab",
+                interior.transform, origin + new Vector3(2.4f, 0.85f, 1.9f), Vector3.zero, Vector3.one * 1.15f, false);
+            PlacePrefab("Assets/PolygonFarm/Prefabs/Plants/SM_Prop_Box_Apple_01.prefab",
+                interior.transform, origin + new Vector3(3.7f, 0f, -2.5f), new Vector3(0f, -25f, 0f), Vector3.one, true);
+            PlacePrefab("Assets/PolygonFarm/Prefabs/Props/SM_Prop_Chair_Rocking_01.prefab",
+                interior.transform, origin + new Vector3(-3.2f, 0f, -2.1f), new Vector3(0f, 45f, 0f), Vector3.one, true);
+            PlacePrefab("Assets/PolygonFarm/Prefabs/Props/SM_Prop_Barrel_01.prefab",
+                interior.transform, origin + new Vector3(-4.1f, 0f, 0.6f), Vector3.zero, Vector3.one, true);
+            PlacePrefab("Assets/PolygonFarm/Prefabs/Props/SM_Prop_Crate_01.prefab",
+                interior.transform, origin + new Vector3(4.0f, 0f, -0.6f), new Vector3(0f, 15f, 0f), Vector3.one, true);
+
+            // Warm Always-On Interior Ceiling & Bedside Lights
+            GameObject centerLamp = new GameObject("InteriorMainLight");
+            centerLamp.transform.SetParent(interior.transform);
+            centerLamp.transform.position = origin + new Vector3(0f, 3.45f, 0f);
+            Light mainPt = centerLamp.AddComponent<Light>();
+            mainPt.type = LightType.Point;
+            mainPt.color = new Color(1.0f, 0.85f, 0.58f);
+            mainPt.range = 15f;
+            mainPt.intensity = 3.2f;
+
+            GameObject bedLamp = new GameObject("InteriorBedsideLight");
+            bedLamp.transform.SetParent(interior.transform);
+            bedLamp.transform.position = origin + new Vector3(-3.8f, 1.55f, 0.8f);
+            Light bedPt = bedLamp.AddComponent<Light>();
+            bedPt.type = LightType.Point;
+            bedPt.color = new Color(1.0f, 0.76f, 0.42f);
+            bedPt.range = 7.5f;
+            bedPt.intensity = 1.8f;
+        }
+
+        private static GameObject CreateInteriorBox(string name, Transform parent, Vector3 worldPos, Vector3 scale, Material mat, bool keepCollider)
+        {
+            GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            go.name = name;
+            go.transform.SetParent(parent);
+            go.transform.position = worldPos;
+            go.transform.localScale = scale;
+            if (!keepCollider)
+            {
+                var col = go.GetComponent<Collider>();
+                if (col != null) Object.DestroyImmediate(col);
+            }
+            var rend = go.GetComponent<Renderer>();
+            if (rend != null && mat != null) rend.sharedMaterial = mat;
+            return go;
+        }
+
+        private static Material CreateOrLoadInteriorMaterial(string path, Color col, float smoothness, Color? emission = null)
+        {
+            Shader urpLit = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+            Material mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (mat == null)
+            {
+                mat = new Material(urpLit);
+                AssetDatabase.CreateAsset(mat, path);
+            }
+            mat.shader = urpLit;
+            mat.color = col;
+            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", col);
+            if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", smoothness);
+            if (emission.HasValue && mat.HasProperty("_EmissionColor"))
+            {
+                mat.EnableKeyword("_EMISSION");
+                mat.SetColor("_EmissionColor", emission.Value);
+            }
+            EditorUtility.SetDirty(mat);
+            return mat;
         }
 
         private static void BuildInteractiveAppleOrchard(Transform parent)

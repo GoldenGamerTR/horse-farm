@@ -48,6 +48,7 @@ namespace HorseFarm.Economy
         public static bool IsBreedUnlocked(PlayerState state, BreedConfig breed)
         {
             if (state == null || breed == null) return false;
+            if (state.level >= 999) return true; // Demo infinite-level mode unlocks all breeds
             if (state.unlockedBreedIds.Contains(breed.id)) return true;
 
             bool levelMet = state.level >= breed.requiredLevel;
