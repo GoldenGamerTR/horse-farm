@@ -1536,21 +1536,28 @@ namespace HorseFarm.EditorTools
         {
             Shader urpLit = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
             Material mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+            bool created = false;
             if (mat == null)
             {
                 mat = new Material(urpLit);
                 AssetDatabase.CreateAsset(mat, path);
+                created = true;
             }
-            mat.shader = urpLit;
-            mat.color = col;
-            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", col);
-            if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", smoothness);
+            bool changed = created;
+            if (mat.shader != urpLit) { mat.shader = urpLit; changed = true; }
+            if (mat.color != col) { mat.color = col; changed = true; }
+            if (mat.HasProperty("_BaseColor") && mat.GetColor("_BaseColor") != col) { mat.SetColor("_BaseColor", col); changed = true; }
+            if (mat.HasProperty("_Smoothness") && !Mathf.Approximately(mat.GetFloat("_Smoothness"), smoothness)) { mat.SetFloat("_Smoothness", smoothness); changed = true; }
             if (emission.HasValue && mat.HasProperty("_EmissionColor"))
             {
-                mat.EnableKeyword("_EMISSION");
-                mat.SetColor("_EmissionColor", emission.Value);
+                if (!mat.IsKeywordEnabled("_EMISSION") || mat.GetColor("_EmissionColor") != emission.Value)
+                {
+                    mat.EnableKeyword("_EMISSION");
+                    mat.SetColor("_EmissionColor", emission.Value);
+                    changed = true;
+                }
             }
-            EditorUtility.SetDirty(mat);
+            if (changed) EditorUtility.SetDirty(mat);
             return mat;
         }
 
