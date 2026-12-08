@@ -33,6 +33,7 @@ namespace HorseFarm.Core
         public readonly List<InteractableStation> Stations = new List<InteractableStation>();
         public readonly List<FruitTreeInteractable> FruitTrees = new List<FruitTreeInteractable>();
         public readonly List<ManurePile> ActiveManurePiles = new List<ManurePile>();
+        public readonly List<DoorInteractable> Doors = new List<DoorInteractable>();
 
         public bool IsAnyModalOpen { get; set; }
 
@@ -66,6 +67,9 @@ namespace HorseFarm.Core
 
             FruitTrees.Clear();
             FruitTrees.AddRange(FindObjectsByType<FruitTreeInteractable>(FindObjectsSortMode.None));
+
+            Doors.Clear();
+            Doors.AddRange(FindObjectsByType<DoorInteractable>(FindObjectsSortMode.None));
 
             PlayerState loaded = SaveManager.Load();
             if (loaded != null)
@@ -120,11 +124,16 @@ namespace HorseFarm.Core
                 h.TickAI(dt, playerTr, playerRunning, dangerActive, dangerPos);
             }
 
-            // Player personal hunger & thirst progression
+            // Player personal hunger & thirst progression — drains much faster while sprinting!
             bool isSleeping = PlayerController.Instance != null && PlayerController.Instance.IsSleeping;
-            float playerNeedScale = isSleeping ? 0.25f : 1.0f;
-            State.playerHunger = Mathf.Clamp(State.playerHunger + (3.2f / 60f) * dt * playerNeedScale, 0f, 100f);
-            State.playerThirst = Mathf.Clamp(State.playerThirst + (4.2f / 60f) * dt * playerNeedScale, 0f, 100f);
+            bool isSprinting = PlayerController.Instance != null && PlayerController.Instance.IsRunning && !PlayerController.Instance.IsMounted;
+            bool isWalking = PlayerController.Instance != null && PlayerController.Instance.IsMoving && !isSprinting && !PlayerController.Instance.IsMounted;
+
+            float hungerMult = isSleeping ? 0.25f : (isSprinting ? 3.5f : (isWalking ? 1.2f : 0.6f));
+            float thirstMult = isSleeping ? 0.25f : (isSprinting ? 4.4f : (isWalking ? 1.35f : 0.7f));
+
+            State.playerHunger = Mathf.Clamp(State.playerHunger + (3.2f / 60f) * dt * hungerMult, 0f, 100f);
+            State.playerThirst = Mathf.Clamp(State.playerThirst + (4.2f / 60f) * dt * thirstMult, 0f, 100f);
 
             if (!isSleeping)
             {
@@ -894,12 +903,38 @@ namespace HorseFarm.Core
             if (State.level < reg.unlockLevel && !State.unlockedRegions.Contains(regionId))
                 return false;
 
+            if (State.currentRegionId == regionId)
+                return true;
+
             if (!State.unlockedRegions.Contains(regionId))
                 State.unlockedRegions.Add(regionId);
+
+            // Cancel any active danger threat from the old region
+            DangerEventManager.Instance?.CancelActiveEventForRegionChange();
+
+            // Reset player cleanly out of mount/lead/sleep and place at new farm entrance
+            PlayerController.Instance?.ResetToFarmStartPosition();
+
+            // Completely reset horses & manure from the previous region (old region's horses do NOT transfer!)
+            State.horses.Clear();
+            for (int i = 0; i < SpawnedHorses.Count; i++)
+            {
+                if (SpawnedHorses[i] != null)
+                    Destroy(SpawnedHorses[i].gameObject);
+            }
+            SpawnedHorses.Clear();
+
+            for (int i = 0; i < ActiveManurePiles.Count; i++)
+            {
+                if (ActiveManurePiles[i] != null)
+                    Destroy(ActiveManurePiles[i].gameObject);
+            }
+            ActiveManurePiles.Clear();
 
             State.currentRegionId = regionId;
             QuestSystem.EnsureStarterQuestsActive(State, DataManager.Instance);
             GameEvents.RaiseRegionChanged(regionId);
+            GameEvents.RaiseHorsesChanged();
             GameEvents.RaiseQuestsChanged();
             GameEvents.RaiseNotification(DataManager.Instance.Tr("notify_region_traveled",
                 DataManager.Instance.Tr(reg.nameKey)));

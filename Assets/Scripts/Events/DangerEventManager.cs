@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using HorseFarm.Core;
 using HorseFarm.Player;
@@ -7,12 +8,29 @@ using HorseFarm.Audio;
 
 namespace HorseFarm.Events
 {
+    [System.Serializable]
+    public class RegionThreatEntry
+    {
+        public string regionId;
+        public GameObject wolfPrefab;
+        public string wolfDisplayName = "Kurt";
+        public float wolfScale = 1.0f;
+        public float wolfSpeedMult = 1.0f;
+        public Color wolfTint = Color.white;
+        public string thiefDisplayName = "At Hırsızı";
+        public Color thiefTint = Color.white;
+        public float thiefScale = 1.0f;
+        public float thiefSpeedMult = 1.0f;
+        public int extraScreams = 0;
+    }
+
     public class DangerEventManager : MonoBehaviour
     {
         public static DangerEventManager Instance { get; private set; }
 
         public GameObject wolfPrefab;
         public GameObject thiefPrefab;
+        public List<RegionThreatEntry> regionThreats = new List<RegionThreatEntry>();
         public Vector3 barnTargetPosition = new Vector3(0f, 0f, 15f);
 
         public bool IsEventActive { get; private set; }
@@ -21,6 +39,9 @@ namespace HorseFarm.Events
         public DangerEventConfig ActiveConfig { get; private set; }
         public int CurrentScreams { get; private set; }
         public float DistanceToTarget { get; private set; }
+
+        private string _activeDisplayName = "Tehlike";
+        private int _activeRequiredScreams = 3;
 
         public Vector3 ActiveThreatWorldPosition
         {
@@ -126,8 +147,8 @@ namespace HorseFarm.Events
                 new Vector3(refPos.x, 0f, refPos.z)
             );
 
-            string eventName = DataManager.Instance != null ? DataManager.Instance.Tr(ActiveConfig.nameKey) : "Kurt";
-            GameEvents.RaiseDangerEventUpdate(true, "wolf", eventName, DistanceToTarget, CurrentScreams, ActiveConfig.requiredScreams);
+            string eventName = !string.IsNullOrEmpty(_activeDisplayName) ? _activeDisplayName : "Kurt";
+            GameEvents.RaiseDangerEventUpdate(true, "wolf", eventName, DistanceToTarget, CurrentScreams, _activeRequiredScreams);
 
             // If wolf has finished assaulting horses (player didn't repel it), or no horses exist and it reached the barn
             bool noHorsesReachedBarn = ActiveWolf.TargetHorse == null && DistanceToTarget <= ActiveConfig.barnReachDistance;
@@ -155,8 +176,8 @@ namespace HorseFarm.Events
                 new Vector3(refPos.x, 0f, refPos.z)
             );
 
-            string eventName = DataManager.Instance != null ? DataManager.Instance.Tr(ActiveConfig.nameKey) : "At Hırsızı";
-            GameEvents.RaiseDangerEventUpdate(true, "thief", eventName, DistanceToTarget, CurrentScreams, ActiveConfig.requiredScreams);
+            string eventName = !string.IsNullOrEmpty(_activeDisplayName) ? _activeDisplayName : "At Hırsızı";
+            GameEvents.RaiseDangerEventUpdate(true, "thief", eventName, DistanceToTarget, CurrentScreams, _activeRequiredScreams);
 
             if (ActiveThief.HasEscapedWithHorse)
             {
@@ -210,24 +231,127 @@ namespace HorseFarm.Events
                 AudioManager.Instance?.PlayWolfHowl();
             RegionEnvironmentController.Instance?.SetDangerLighting(true);
 
-            string warning = DataManager.Instance != null ? DataManager.Instance.Tr(ActiveConfig.warningKey) : "Tehlike!";
+            string warning = $"TEHLİKE! Çiftliğe {_activeDisplayName} yaklaşıyor! [F] ile bağırıp kovala!";
             GameEvents.RaiseNotification(warning);
-            string eventName = DataManager.Instance != null ? DataManager.Instance.Tr(ActiveConfig.nameKey) : "Tehlike";
-            GameEvents.RaiseDangerEventUpdate(true, ActiveConfig.type, eventName, DistanceToTarget, CurrentScreams, ActiveConfig.requiredScreams);
+            GameEvents.RaiseDangerEventUpdate(true, ActiveConfig.type, _activeDisplayName, DistanceToTarget, CurrentScreams, _activeRequiredScreams);
+        }
+
+        private RegionThreatEntry GetCurrentRegionThreatProfile()
+        {
+            string curReg = GameManager.Instance?.State != null ? GameManager.Instance.State.currentRegionId : "region_starter_farm";
+            for (int i = 0; i < regionThreats.Count; i++)
+            {
+                if (regionThreats[i] != null && regionThreats[i].regionId == curReg)
+                    return regionThreats[i];
+            }
+
+            // Runtime fallback profiles so regional variety works even before scene rebuild
+            switch (curReg)
+            {
+                case "region_highlands":
+                    return new RegionThreatEntry
+                    {
+                        regionId = curReg,
+                        wolfDisplayName = "Yayla Kızıl Kurdu",
+                        wolfScale = 1.08f,
+                        wolfSpeedMult = 1.12f,
+                        wolfTint = new Color(0.88f, 0.56f, 0.36f),
+                        thiefDisplayName = "Yayla Haydudu",
+                        thiefTint = new Color(0.55f, 0.85f, 0.52f),
+                        thiefScale = 1.04f,
+                        thiefSpeedMult = 1.08f
+                    };
+                case "region_deep_forest":
+                    return new RegionThreatEntry
+                    {
+                        regionId = curReg,
+                        wolfDisplayName = "Kara Orman Kurdu",
+                        wolfScale = 1.22f,
+                        wolfSpeedMult = 1.16f,
+                        wolfTint = new Color(0.28f, 0.28f, 0.32f),
+                        thiefDisplayName = "Orman Eşkıyası",
+                        thiefTint = new Color(0.32f, 0.45f, 0.34f),
+                        thiefScale = 1.08f,
+                        thiefSpeedMult = 1.10f,
+                        extraScreams = 1
+                    };
+                case "region_hidden_oasis":
+                    return new RegionThreatEntry
+                    {
+                        regionId = curReg,
+                        wolfDisplayName = "Çöl Çakalı",
+                        wolfScale = 0.96f,
+                        wolfSpeedMult = 1.24f,
+                        wolfTint = new Color(0.95f, 0.80f, 0.48f),
+                        thiefDisplayName = "Çöl Yağmacısı",
+                        thiefTint = new Color(0.96f, 0.72f, 0.38f),
+                        thiefScale = 1.02f,
+                        thiefSpeedMult = 1.16f
+                    };
+                case "region_legend_summit":
+                    return new RegionThreatEntry
+                    {
+                        regionId = curReg,
+                        wolfDisplayName = "Buzul Alfa Kurdu",
+                        wolfScale = 1.32f,
+                        wolfSpeedMult = 1.22f,
+                        wolfTint = new Color(0.88f, 0.96f, 1.0f),
+                        thiefDisplayName = "Zirve Kaçakçısı",
+                        thiefTint = new Color(0.62f, 0.84f, 1.0f),
+                        thiefScale = 1.10f,
+                        thiefSpeedMult = 1.18f,
+                        extraScreams = 1
+                    };
+                default:
+                    return new RegionThreatEntry
+                    {
+                        regionId = "region_starter_farm",
+                        wolfDisplayName = "Çiftlik Kurdu",
+                        wolfScale = 1.0f,
+                        wolfSpeedMult = 1.0f,
+                        wolfTint = Color.white,
+                        thiefDisplayName = "At Hırsızı",
+                        thiefTint = Color.white,
+                        thiefScale = 1.0f,
+                        thiefSpeedMult = 1.0f
+                    };
+            }
+        }
+
+        private static void ApplyTintToRenderers(GameObject root, Color tint)
+        {
+            if (root == null || tint == Color.white) return;
+            foreach (Renderer rend in root.GetComponentsInChildren<Renderer>(true))
+            {
+                if (rend == null || rend is LineRenderer || rend is ParticleSystemRenderer) continue;
+                Material mat = rend.material;
+                if (mat == null) continue;
+                mat.color = tint;
+                if (mat.HasProperty("_BaseColor"))
+                    mat.SetColor("_BaseColor", tint);
+            }
         }
 
         private void SpawnWolf(Vector3 spawnPos)
         {
             spawnPos.y = 0f;
-            GameObject wolfObj = wolfPrefab != null
-                ? Instantiate(wolfPrefab, spawnPos, Quaternion.identity)
+            RegionThreatEntry profile = GetCurrentRegionThreatProfile();
+            GameObject chosenPrefab = profile.wolfPrefab != null ? profile.wolfPrefab : wolfPrefab;
+
+            GameObject wolfObj = chosenPrefab != null
+                ? Instantiate(chosenPrefab, spawnPos, Quaternion.identity)
                 : GameObject.CreatePrimitive(PrimitiveType.Capsule);
             wolfObj.transform.position = spawnPos;
-            wolfObj.name = "DangerWolf_" + ActiveConfig.id;
+            wolfObj.transform.localScale *= Mathf.Clamp(profile.wolfScale, 0.75f, 1.6f);
+            wolfObj.name = "DangerWolf_" + profile.regionId;
+            ApplyTintToRenderers(wolfObj, profile.wolfTint);
+
+            _activeDisplayName = profile.wolfDisplayName;
+            _activeRequiredScreams = Mathf.Max(2, ActiveConfig.requiredScreams + profile.extraScreams);
 
             HorseController targetHorse = PickNearestHorse(spawnPos);
             ActiveWolf = wolfObj.GetComponent<WolfController>() ?? wolfObj.AddComponent<WolfController>();
-            ActiveWolf.Setup(targetHorse, barnTargetPosition, ActiveConfig.moveSpeed, ActiveConfig.trustPenalty, ActiveConfig.panicDurationSec);
+            ActiveWolf.Setup(targetHorse, barnTargetPosition, ActiveConfig.moveSpeed * profile.wolfSpeedMult, ActiveConfig.trustPenalty, ActiveConfig.panicDurationSec);
 
             Vector3 refPos = ActiveWolf.GetCurrentHuntPoint();
             DistanceToTarget = Vector3.Distance(spawnPos, refPos);
@@ -272,15 +396,21 @@ namespace HorseFarm.Events
             spawnPos.z = Mathf.Clamp(spawnPos.z, -34f, -24f);
             spawnPos.y = 0f;
 
+            RegionThreatEntry profile = GetCurrentRegionThreatProfile();
             GameObject thiefObj = thiefPrefab != null
                 ? Instantiate(thiefPrefab, spawnPos, Quaternion.identity)
                 : GameObject.CreatePrimitive(PrimitiveType.Capsule);
             thiefObj.transform.position = spawnPos;
-            thiefObj.name = "DangerThief";
+            thiefObj.transform.localScale *= Mathf.Clamp(profile.thiefScale, 0.85f, 1.35f);
+            thiefObj.name = "DangerThief_" + profile.regionId;
+            ApplyTintToRenderers(thiefObj, profile.thiefTint);
+
+            _activeDisplayName = profile.thiefDisplayName;
+            _activeRequiredScreams = Mathf.Min(ActiveConfig.requiredScreams, 2);
 
             ActiveThief = thiefObj.GetComponent<ThiefController>() ?? thiefObj.AddComponent<ThiefController>();
             Vector3 escapePos = new Vector3(spawnPos.x >= 0f ? 14f : -14f, 0f, -40f);
-            ActiveThief.Setup(targetHorse, escapePos, ActiveConfig.moveSpeed);
+            ActiveThief.Setup(targetHorse, escapePos, ActiveConfig.moveSpeed * profile.thiefSpeedMult);
             DistanceToTarget = Vector3.Distance(spawnPos, targetHorse.transform.position);
         }
 
@@ -340,7 +470,7 @@ namespace HorseFarm.Events
                 int screamPower = (isThief && dist <= 7.0f) ? 2 : 1;
                 CurrentScreams += screamPower;
 
-                int reqScreams = isThief ? Mathf.Min(ActiveConfig.requiredScreams, 2) : ActiveConfig.requiredScreams;
+                int reqScreams = isThief ? Mathf.Min(_activeRequiredScreams, 2) : _activeRequiredScreams;
 
                 if (ActiveWolf != null)
                 {
@@ -361,8 +491,7 @@ namespace HorseFarm.Events
                 {
                     string msg = DataManager.Instance.Tr("notify_scream_hit", CurrentScreams, reqScreams);
                     GameEvents.RaiseNotification(msg);
-                    string eventName = DataManager.Instance.Tr(ActiveConfig.nameKey);
-                    GameEvents.RaiseDangerEventUpdate(true, ActiveConfig.type, eventName, DistanceToTarget, CurrentScreams, reqScreams);
+                    GameEvents.RaiseDangerEventUpdate(true, ActiveConfig.type, _activeDisplayName, DistanceToTarget, CurrentScreams, reqScreams);
                 }
             }
             else
@@ -430,6 +559,16 @@ namespace HorseFarm.Events
                 Destroy(ActiveThief.gameObject);
             }
             EndDangerEvent();
+        }
+
+        public void CancelActiveEventForRegionChange()
+        {
+            if (ActiveWolf != null)
+                Destroy(ActiveWolf.gameObject);
+            if (ActiveThief != null)
+                Destroy(ActiveThief.gameObject);
+            if (IsEventActive)
+                EndDangerEvent();
         }
 
         private void EndDangerEvent()

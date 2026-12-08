@@ -20,22 +20,22 @@ namespace HorseFarm.Player
         public float cameraFollowSmoothTime = 0.045f;
 
         public bool IsRunning { get; private set; }
+        public bool IsMoving { get; private set; }
         public bool IsMounted => MountedHorse != null;
-        public bool IsInsideHouse { get; private set; }
+        public bool IsInsideHouse => transform.position.x >= -29.2f && transform.position.x <= -19.8f
+                                     && transform.position.z >= 7.3f && transform.position.z <= 18.7f;
         public bool IsSleeping { get; private set; }
         public HorseController MountedHorse { get; private set; }
         public HorseController LedHorse { get; private set; }
         public CharacterController CharacterCtrl => _cc;
         public float ScreamCooldownRemaining => Mathf.Max(0f, _nextScreamAllowedTime - Time.time);
 
-        public Vector3 houseInteriorSpawnPos = new Vector3(120f, 0.05f, -2.1f);
-        public Vector3 houseExteriorReturnPos = new Vector3(-21.6f, 0.05f, 11.8f);
-
         private CharacterController _cc;
         private Animator _animator;
         private LineRenderer _leadRope;
         private Transform _cowboyModelTransform;
         private Vector3 _preSleepStandPos;
+        private Vector3 _activeBedWorldPos;
         private float _sleepElapsedSec;
         private float _nightSleepSec;
         private float _plannedNightRaidDelay;
@@ -229,50 +229,28 @@ namespace HorseFarm.Player
                 GameEvents.RaiseNotification(DataManager.Instance.Tr("notify_dismounted_horse", hName));
         }
 
-        // --- Farmhouse Interior Entry / Exit & Bed Sleeping System ---
+        // --- Region Spawn Reset & Bed Sleeping System ---
 
-        public void EnterFarmhouse()
+        public void ResetToFarmStartPosition()
         {
-            if (IsInsideHouse) return;
+            if (IsSleeping) WakeUp(false, null);
             if (IsMounted) DismountHorse();
             if (LedHorse != null) ToggleLeadHorse(null);
 
             _cc.enabled = false;
-            transform.position = houseInteriorSpawnPos;
-            transform.rotation = Quaternion.Euler(0f, 0f, 0f);
+            transform.position = new Vector3(0f, 0.05f, -6f);
+            transform.rotation = Quaternion.identity;
             _targetCameraYaw = 0f;
             _currentCameraYaw = 0f;
-            _targetCameraPitch = 14f;
-            _currentCameraPitch = 14f;
-            _verticalVelocity = 0f;
-            _cc.enabled = true;
-            IsInsideHouse = true;
-            _smoothedFocusPoint = transform.position + Vector3.up * 1.55f;
-
-            AudioManager.Instance?.PlayClick();
-            GameEvents.RaiseWorldFeedback(transform.position + Vector3.up * 2.1f, "🏠 Çiftlik Evine Girdin", new Color(1f, 0.9f, 0.55f));
-        }
-
-        public void ExitFarmhouse()
-        {
-            if (!IsInsideHouse) return;
-            if (IsSleeping) WakeUp(false, null);
-
-            _cc.enabled = false;
-            transform.position = houseExteriorReturnPos;
-            transform.rotation = Quaternion.Euler(0f, 125f, 0f);
-            _targetCameraYaw = 125f;
-            _currentCameraYaw = 125f;
             _targetCameraPitch = 16f;
             _currentCameraPitch = 16f;
             _verticalVelocity = 0f;
             _cc.enabled = true;
-            IsInsideHouse = false;
             _smoothedFocusPoint = transform.position + Vector3.up * cameraHeight;
-
-            AudioManager.Instance?.PlayClick();
-            GameEvents.RaiseWorldFeedback(transform.position + Vector3.up * 2.1f, "🌿 Çiftliğe Çıktın", new Color(0.55f, 0.95f, 0.55f));
         }
+
+        public void EnterFarmhouse() { }
+        public void ExitFarmhouse() { }
 
         public void StartSleepingAtBed(Transform bedTransform)
         {
@@ -299,9 +277,9 @@ namespace HorseFarm.Player
             _cc.enabled = false;
             _verticalVelocity = 0f;
 
-            // Position Cowboy neatly lying on top of the bed mattress
-            Vector3 bedPos = bedTransform != null ? bedTransform.position : new Vector3(117.2f, 0f, 2.2f);
-            transform.position = new Vector3(bedPos.x, 0.72f, bedPos.z);
+            // Position Cowboy neatly lying on top of the bedroom bed mattress
+            _activeBedWorldPos = bedTransform != null ? bedTransform.position : new Vector3(-27.2f, 0.16f, 16.4f);
+            transform.position = new Vector3(_activeBedWorldPos.x, _activeBedWorldPos.y + 0.72f, _activeBedWorldPos.z);
             transform.rotation = Quaternion.Euler(0f, 90f, 0f);
             if (_cowboyModelTransform != null)
             {
@@ -339,8 +317,8 @@ namespace HorseFarm.Player
                 _cowboyModelTransform.localPosition = Vector3.zero;
             }
 
-            transform.position = new Vector3(_preSleepStandPos.x, 0.05f, _preSleepStandPos.z);
-            transform.rotation = Quaternion.Euler(0f, 180f, 0f);
+            transform.position = new Vector3(_preSleepStandPos.x, Mathf.Max(0.20f, _preSleepStandPos.y), _preSleepStandPos.z);
+            transform.rotation = Quaternion.Euler(0f, 90f, 0f);
             _cc.enabled = true;
 
             if (interruptedByDanger)
@@ -442,7 +420,8 @@ namespace HorseFarm.Player
             _currentCameraPitch = Mathf.SmoothDampAngle(_currentCameraPitch, _targetCameraPitch, ref _pitchVelocity, cameraRotationSmoothTime);
 
             Vector2 input = menuOpen ? Vector2.zero : GameInput.GetMoveVector();
-            IsRunning = !menuOpen && GameInput.IsSprintHeld() && input.sqrMagnitude > 0.05f;
+            IsMoving = !menuOpen && input.sqrMagnitude > 0.05f;
+            IsRunning = IsMoving && GameInput.IsSprintHeld();
 
             Quaternion yawRot = Quaternion.Euler(0f, _currentCameraYaw, 0f);
             Vector3 camForward = yawRot * Vector3.forward;
@@ -605,31 +584,37 @@ namespace HorseFarm.Player
 
             if (IsSleeping)
             {
-                Vector3 bedFocus = transform.position + Vector3.up * 0.45f;
-                Vector3 sleepCamPos = new Vector3(121.2f, 2.55f, -0.3f);
+                Vector3 bedFocus = _activeBedWorldPos + Vector3.up * 0.65f;
+                Vector3 sleepCamPos = _activeBedWorldPos + new Vector3(2.15f, 2.05f, -1.55f);
                 cameraTransform.position = Vector3.Lerp(cameraTransform.position, sleepCamPos, Time.deltaTime * 4f);
                 cameraTransform.LookAt(bedFocus);
                 return;
             }
 
-            float targetDist = IsMounted ? cameraDistance + 1.4f : (IsInsideHouse ? 2.85f : cameraDistance);
-            float targetH = IsMounted ? cameraHeight + 0.55f : (IsInsideHouse ? 1.62f : cameraHeight);
+            float targetDist = IsMounted ? cameraDistance + 1.4f : (IsInsideHouse ? 2.55f : cameraDistance);
+            float targetH = IsMounted ? cameraHeight + 0.55f : (IsInsideHouse ? 1.58f : cameraHeight);
             Vector3 focusOrigin = IsMounted && MountedHorse != null ? MountedHorse.transform.position : transform.position;
             Vector3 targetFocus = focusOrigin + Vector3.up * targetH;
 
             _smoothedFocusPoint = Vector3.SmoothDamp(_smoothedFocusPoint, targetFocus, ref _focusPointVelocity, cameraFollowSmoothTime);
 
             Quaternion camRot = Quaternion.Euler(_currentCameraPitch, _currentCameraYaw, 0f);
-            Vector3 desiredPos = _smoothedFocusPoint - (camRot * Vector3.forward * targetDist);
-            if (desiredPos.y < 0.75f) desiredPos.y = 0.75f;
+            Vector3 camBackDir = -(camRot * Vector3.forward);
+            float safeDist = targetDist;
 
-            // Keep camera comfortably inside the farmhouse interior walls (x in [115.4, 124.6], z in [-3.5, 3.5], y <= 3.7)
-            if (IsInsideHouse)
+            // Wall collision spherecast so the camera smoothly avoids clipping through farmhouse & room walls
+            if (Physics.SphereCast(_smoothedFocusPoint, 0.24f, camBackDir, out RaycastHit hit, targetDist, ~0, QueryTriggerInteraction.Ignore))
             {
-                desiredPos.x = Mathf.Clamp(desiredPos.x, 115.45f, 124.55f);
-                desiredPos.z = Mathf.Clamp(desiredPos.z, -3.55f, 3.55f);
-                desiredPos.y = Mathf.Clamp(desiredPos.y, 0.85f, 3.65f);
+                if (!hit.collider.transform.IsChildOf(transform) &&
+                    (MountedHorse == null || !hit.collider.transform.IsChildOf(MountedHorse.transform)))
+                {
+                    safeDist = Mathf.Clamp(hit.distance - 0.15f, 0.75f, targetDist);
+                }
             }
+
+            Vector3 desiredPos = _smoothedFocusPoint + camBackDir * safeDist;
+            if (desiredPos.y < 0.65f) desiredPos.y = 0.65f;
+            if (IsInsideHouse && desiredPos.y > 3.45f) desiredPos.y = 3.45f;
 
             cameraTransform.position = desiredPos;
             cameraTransform.LookAt(_smoothedFocusPoint);

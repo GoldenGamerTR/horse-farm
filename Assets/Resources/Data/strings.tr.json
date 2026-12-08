@@ -56,6 +56,10 @@
     { "key": "prompt_water_well", "value": "[E] Su Kuyusundan Su İç" },
     { "key": "prompt_enter_house", "value": "[E] Çiftlik Evine Gir" },
     { "key": "prompt_exit_house", "value": "[E] Çiftliğe Çık" },
+    { "key": "prompt_door_open", "value": "[E] Ev Kapısını Aç" },
+    { "key": "prompt_door_close", "value": "[E] Ev Kapısını Kapat" },
+    { "key": "prompt_bedroom_door_open", "value": "[E] Yatak Odası Kapısını Aç" },
+    { "key": "prompt_bedroom_door_close", "value": "[E] Yatak Odası Kapısını Kapat" },
     { "key": "prompt_bed_sleep", "value": "[E] Yatağa Yat ve Uyu" },
 
     { "key": "btn_feed", "value": "Besle ({0})" },
@@ -126,7 +130,7 @@
     { "key": "notify_breed_unlocked", "value": "Tüccar Kataloğunda Yeni Irk Açıldı: {0}!" },
     { "key": "notify_level_up", "value": "SEVİYE ATLADIN! Yeni Seviye: {0} — Unvan: {1}" },
     { "key": "notify_region_unlocked", "value": "Yeni Bölge Açıldı: {0}!" },
-    { "key": "notify_region_traveled", "value": "{0} bölgesine geçiş yapıldı." },
+    { "key": "notify_region_traveled", "value": "{0} bölgesine geçildi! Önceki bölgedeki atların sıfırlandı — tüccardan bu bölgeye özgü yeni atlar al!" },
     { "key": "notify_upgraded_barn", "value": "Ahır yükseltildi! Yeni At Kotası: {0}" },
     { "key": "notify_upgraded_storage", "value": "Depo yükseltildi! Yeni Envanter Slotu: {0}" },
 

@@ -13,6 +13,7 @@ namespace HorseFarm.Player
         public InteractableStation NearestStation { get; private set; }
         public FruitTreeInteractable NearestFruitTree { get; private set; }
         public ManurePile NearestManure { get; private set; }
+        public DoorInteractable NearestDoor { get; private set; }
 
         public string ActivePromptText { get; private set; }
         public Vector3 HighlightWorldPosition { get; private set; }
@@ -119,7 +120,11 @@ namespace HorseFarm.Player
             {
                 player.TriggerInteractAnimation();
 
-                if (NearestManure != null)
+                if (NearestDoor != null)
+                {
+                    NearestDoor.ToggleDoor();
+                }
+                else if (NearestManure != null)
                 {
                     NearestManure.Clean();
                 }
@@ -144,13 +149,14 @@ namespace HorseFarm.Player
             NearestStation = null;
             NearestFruitTree = null;
             NearestManure = null;
+            NearestDoor = null;
             ActivePromptText = string.Empty;
             HasInteractable = false;
 
             Vector3 pPos = transform.position;
             float bestHorseHudDist = 14f;
             float bestInteractDist = interactRange;
-            int chosenKind = 0; // 1=horse, 2=station, 3=tree, 4=manure
+            int chosenKind = 0; // 1=horse, 2=station, 3=tree, 4=manure, 5=door
 
             // 1. Horses
             var horses = GameManager.Instance.SpawnedHorses;
@@ -217,31 +223,52 @@ namespace HorseFarm.Player
                 }
             }
 
+            // 5. Swinging Doors (House Front Door & Bedroom Door — prioritized when standing right in front of them)
+            var doors = GameManager.Instance.Doors;
+            for (int i = 0; i < doors.Count; i++)
+            {
+                var dObj = doors[i];
+                if (dObj == null) continue;
+                float d = Vector3.Distance(pPos, dObj.transform.position);
+                if (d <= 3.1f && d < bestInteractDist + 0.65f)
+                {
+                    bestInteractDist = d;
+                    NearestDoor = dObj;
+                    chosenKind = 5;
+                }
+            }
+
             switch (chosenKind)
             {
                 case 1:
-                    NearestStation = null; NearestFruitTree = null; NearestManure = null;
+                    NearestStation = null; NearestFruitTree = null; NearestManure = null; NearestDoor = null;
                     HasInteractable = true;
                     HighlightWorldPosition = NearestHorse.transform.position;
                     ActivePromptText = DataManager.Instance.Tr("prompt_horse_interact", NearestHorse.Data.name);
                     break;
                 case 2:
-                    NearestFruitTree = null; NearestManure = null;
+                    NearestFruitTree = null; NearestManure = null; NearestDoor = null;
                     HasInteractable = true;
                     HighlightWorldPosition = NearestStation.transform.position;
                     ActivePromptText = NearestStation.GetPromptText();
                     break;
                 case 3:
-                    NearestStation = null; NearestManure = null;
+                    NearestStation = null; NearestManure = null; NearestDoor = null;
                     HasInteractable = true;
                     HighlightWorldPosition = NearestFruitTree.transform.position;
                     ActivePromptText = NearestFruitTree.GetPromptText();
                     break;
                 case 4:
-                    NearestStation = null; NearestFruitTree = null;
+                    NearestStation = null; NearestFruitTree = null; NearestDoor = null;
                     HasInteractable = true;
                     HighlightWorldPosition = NearestManure.transform.position;
                     ActivePromptText = NearestManure.GetPromptText();
+                    break;
+                case 5:
+                    NearestStation = null; NearestFruitTree = null; NearestManure = null;
+                    HasInteractable = true;
+                    HighlightWorldPosition = NearestDoor.transform.position;
+                    ActivePromptText = NearestDoor.GetPromptText();
                     break;
             }
         }

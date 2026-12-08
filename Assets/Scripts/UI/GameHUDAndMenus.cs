@@ -476,18 +476,22 @@ namespace HorseFarm.UI
 
             y += 26f;
 
-            // Row 2B: Player Personal Hunger & Thirst Bars
+            // Row 2B: Player Personal Hunger & Thirst Bars (highlights when sprinting!)
+            bool sprintDrain = PlayerController.Instance != null && PlayerController.Instance.IsRunning && !PlayerController.Instance.IsMounted;
+            string sprintTag = sprintDrain ? " ⚡Koşuyor!" : " ([H] Ye)";
+            string sprintWaterTag = sprintDrain ? " ⚡Hızlı Artıyor!" : " (Kuyudan İç)";
+
             GUI.DrawTexture(new Rect(x, y, 20f, 20f), HudIconFactory.Apple);
             DrawProgressBar(new Rect(x + 26f, y, innerW - 26f, 20f), st.playerHunger / 100f,
                 st.playerHunger >= 75f ? _texRed : _texGold,
-                $"Karakter Açlık: {Mathf.RoundToInt(st.playerHunger)} / 100  ([H] Ye)");
+                $"Karakter Açlık: {Mathf.RoundToInt(st.playerHunger)} / 100{sprintTag}");
 
             y += 24f;
 
             GUI.DrawTexture(new Rect(x, y, 20f, 20f), HudIconFactory.Water);
             DrawProgressBar(new Rect(x + 26f, y, innerW - 26f, 20f), st.playerThirst / 100f,
                 st.playerThirst >= 75f ? _texRed : _texBlue,
-                $"Karakter Susuzluk: {Mathf.RoundToInt(st.playerThirst)} / 100  (Kuyudan İç)");
+                $"Karakter Susuzluk: {Mathf.RoundToInt(st.playerThirst)} / 100{sprintWaterTag}");
 
             y += 28f;
 
@@ -699,7 +703,7 @@ namespace HorseFarm.UI
             {
                 Rect sub = new Rect(Screen.width * 0.5f - 250f, 76f, 500f, 34f);
                 DrawFramedBox(sub, _texRed, _texHudBorder, 2f);
-                GUI.Label(sub, "🚪 ÇİFTLİKTE SALDIRI VAR! Hemen kapıdan [E] dışarı çık!", _styleToast);
+                GUI.Label(sub, "🚪 ÇİFTLİKTE SALDIRI VAR! Kapıyı [E] ile açıp hemen dışarı çık!", _styleToast);
             }
         }
 
